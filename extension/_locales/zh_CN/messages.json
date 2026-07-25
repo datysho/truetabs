@@ -197,6 +197,12 @@
   "optGroupsHeader": {
     "message": "分组"
   },
+  "optSubdomainSplit": {
+    "message": "超过多少标签页按子域名拆分"
+  },
+  "optSubdomainSplitHint": {
+    "message": "标签页多于此数的网站按子域名拆分：console.google.com 会有自己的分组。只有一个标签页的子域名留在网站分组里。填 0 表示关闭。"
+  },
   "optCollapse": {
     "message": "闲置分组折叠时间"
   },

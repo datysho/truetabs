@@ -18,6 +18,9 @@ const SWITCHES = [
   "otherGroup",
   "smartRegroupOurs",
 ];
+// Counts, not choices. The schema clamps on the way in, so the control paints
+// back what was actually stored - a typo corrects itself in front of the user.
+const NUMBERS = ["subdomainSplitAfter"];
 const SELECTS = [
   "dedupScope",
   "archiveAfter",
@@ -91,6 +94,7 @@ async function setSetting(key, value) {
   if (res && res.settings) {
     settings = res.settings;
     for (const id of SELECTS) $(id).value = settings[id];
+    for (const id of NUMBERS) $(id).value = settings[id];
     for (const id of SWITCHES) $(id).checked = !!settings[id];
   }
   return res;
@@ -321,6 +325,10 @@ function paintControls() {
   for (const id of SWITCHES) {
     $(id).checked = !!settings[id];
     $(id).addEventListener("change", (e) => setSetting(id, e.target.checked));
+  }
+  for (const id of NUMBERS) {
+    $(id).value = settings[id];
+    $(id).addEventListener("change", (e) => setSetting(id, Number(e.target.value)));
   }
   for (const id of SELECTS) {
     $(id).value = settings[id];

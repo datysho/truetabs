@@ -48,7 +48,9 @@ WHAT IT DOES
   restore, a notification with Undo after every batch.
 - Auto-groups: new tabs group by site (stable colors, clean names) or by
   TOPIC via AI - one selector; idle groups collapse; "Organize now" tidies
-  a whole window at once.
+  a whole window at once. A site holding more than 5 tabs (your number, or
+  off) splits by subdomain, so console.google.com stops sharing one group
+  with your mail; subdomains with a single tab stay with the site.
 - Smart groups: topic clustering runs on Chrome's built-in on-device AI
   (free, no keys, nothing leaves your machine) - or your own API key
   (OpenAI, Gemini, Grok, or an OpenAI-compatible model server on your own

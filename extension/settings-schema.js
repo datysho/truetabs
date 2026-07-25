@@ -18,6 +18,10 @@ const ttSchema = (() => {
     archiveAllowlist: ["meet.google.com", "zoom.us", "teams.microsoft.com"],
     // pillar 3 - groups
     autoGroup: "site", // "off" | "site" | "topic" - how NEW tabs are grouped on first commit
+    // Past this many tabs a domain group stops being navigation: the family
+    // is keyed by subdomain instead, so console.google.com gets its own group.
+    // 0 = off (one group per domain at any size).
+    subdomainSplitAfter: 5,
     groupCollapseAfter: "10m", // "off" | "5m" | "10m" | "30m"
     // Sort modes are MAINTAINED invariants: new tabs slot into place, manual
     // drags snap back, "recent" surfaces what you use - instantly.
@@ -102,6 +106,11 @@ const ttSchema = (() => {
       const def = DEFAULTS[key];
       if (typeof def === "boolean") {
         if (typeof value === "boolean") out[key] = value;
+      } else if (typeof def === "number") {
+        // Counts, not free numbers: whole, never negative, capped so a typo
+        // (or a poisoned sync value) can never mean "effectively infinite".
+        const n = Math.trunc(Number(value));
+        if (Number.isFinite(n)) out[key] = Math.min(99, Math.max(0, n));
       } else if (Array.isArray(def)) {
         if (Array.isArray(value)) {
           out[key] = value.filter((v) => typeof v === "string").slice(0, 200);

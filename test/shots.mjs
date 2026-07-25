@@ -58,6 +58,14 @@ await mk("github.com", "Pull requests");
 await mk("github.com", "Actions - all workflows");
 await mk("youtube.com", "A talk on tab hygiene");
 await mk("youtube.com", "Arc browser - a retrospective");
+// Six tabs of one family, three of them on docs: past the threshold the site
+// splits by subdomain, which is exactly what the listing now promises. A shot
+// showing one group per site would advertise the previous version.
+await mk("google.com", "Search - tab manager");
+await mk("google.com", "Search - chrome tab groups");
+await mk("mail.google.com", "Inbox (3)");
+await mk("docs.google.com", "Release notes - draft");
+await mk("docs.google.com", "Support runbook");
 await mk("docs.google.com", "Quarterly plan", true);
 await sleep(1500);
 await swEval(() => globalThis.__ttUiCall({ type: "ui:organizeNow", scope: "all" }));

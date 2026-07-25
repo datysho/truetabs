@@ -73,6 +73,12 @@ const ARCHIVE_BATCH_MAX = 20; // per tick - gradual, keeps notifications sane
 const SIG_TTL_MS = 30 * 86400e3; // group signatures wait this long for their window
 const SMART_BATCH = 15; // tabs per AI call: finer progress, themes still merge across batches
 const REHOME_REST_MS = 2 * 60_000; // link-nav domain mismatch must sit this long before re-filing
+// A crowded domain splits by subdomain the moment it is crowded, but merges
+// back only after the family has stayed small this long: closing one tab must
+// never collapse three groups into one under the user's hand. Asymmetric on
+// purpose - the split is the answer to a visible problem, the merge is tidying.
+const SPLIT_SETTLE_MS = 2 * 60_000;
+const SPLIT_STAMP_TTL_MS = 60 * 60_000; // settle stamps of dead windows/families
 
 const TRACKING_PARAMS = /^(utm_|__hs|_hs)/;
 const TRACKING_EXACT = new Set([
@@ -292,6 +298,12 @@ function dupeKey(raw) {
 // eTLD+1 approximation (TruePin's): last two labels, three when the middle one
 // is a known second-level domain; IP literals whole; www. stripped.
 const KNOWN_SLD = new Set(["co", "com", "net", "org", "gov", "ac", "edu"]);
+// This machine, however it is spelled: 127.0.0.1, ::1, localhost and any
+// *.localhost. It names the LABEL, never the identity - 127.0.0.1 and
+// localhost stay two site keys (they can be two different servers to the
+// person running them), they just both read "Localhost" instead of "127".
+const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|::1)$/;
+const isLoopbackHost = (host) => LOOPBACK_HOST.test(host) || host.endsWith(".localhost");
 function registrableDomain(url) {
   let host;
   try {
@@ -307,11 +319,59 @@ function registrableDomain(url) {
   return labels.slice(-take).join(".");
 }
 
+// The host itself, www stripped: the finer half of the site key. A domain
+// group answers for the whole family, a subdomain group only for its host.
+function hostKey(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+// THE site key: which site is a group about? Registrable domain by default -
+// "google.com" holds console, docs and mail alike. Once a family is split
+// (it outgrew the threshold and has subdomains worth their own group), the
+// key of every url in that family is its full host instead. One function, so
+// the placer, the commit path, re-homing and re-adoption can never disagree
+// on what "the same site" means.
+function siteKeyOf(url, splitFamilies) {
+  const family = registrableDomain(url);
+  if (!family || !splitFamilies || !splitFamilies.has(family)) return family;
+  return hostKey(url) || family;
+}
+
+// Registry entries and signatures written before the split feature carry only
+// a domain; they are domain-keyed by definition.
+const entrySiteKey = (entry) => (entry && (entry.siteKey || entry.domain)) || null;
+
 // "github.com" -> "Github": a group label, not a hostname fragment.
+// A loopback address is the exception the first label cannot handle:
+// 127.0.0.1 would read "127", which names nothing on the strip.
 function cleanLabel(domain) {
+  if (isLoopbackHost(domain)) return "Localhost";
   const first = domain.split(".")[0] || domain;
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
+
+// A site group says both things at once: the label read at a glance and the
+// exact site it answers for - "Google (google.com)", "Console
+// (console.google.com)". The host makes the title unique by construction,
+// which is what retired the old label-collision fallback (github.com and
+// github.io both read "Github" and the second fell back to its raw domain).
+// A one-word site (localhost, an intranet host) is already its own label:
+// "Localhost (localhost)" would say the same thing twice.
+const siteGroupTitle = (siteKey) => {
+  const label = cleanLabel(siteKey);
+  return labelKey(label) === labelKey(siteKey) ? label : `${label} (${siteKey})`;
+};
+
+// Was this title minted by an older version for this site key? Only such a
+// title is migrated to the new format - anything else in the registry stays
+// untouched, and a title the user typed disowned the group long ago.
+const isLegacySiteTitle = (title, siteKey) =>
+  !!siteKey &&
+  (labelKey(title) === labelKey(cleanLabel(siteKey)) || labelKey(title) === labelKey(siteKey));
 
 // ONE key for "is this the same group label?" - every reuse, adoption and
 // twin check runs through it. A model names the same topic "YouTube" once
@@ -1506,9 +1566,13 @@ async function putOurGroups(ourGroups) {
   await chrome.storage.session.set({ ourGroups });
 }
 
-function findOurGroup(ourGroups, windowId, domain) {
+// Our site group for a SITE KEY - a domain while the family is whole, a host
+// once it split. Rule, bookmark and catch-all entries carry no domain, so they
+// can never answer here.
+function findOurGroup(ourGroups, windowId, siteKey) {
+  if (!siteKey) return null;
   for (const [gid, g] of Object.entries(ourGroups)) {
-    if (g.windowId === windowId && g.domain === domain && !g.smart) return Number(gid);
+    if (g.windowId === windowId && !g.smart && entrySiteKey(g) === siteKey) return Number(gid);
   }
   return null;
 }
@@ -1562,12 +1626,18 @@ async function readoptGroups(candidates = null) {
     if (!sig) continue;
     const members = await chrome.tabs.query({ groupId: group.id });
     if (!members.length) continue;
+    const sigKey = entrySiteKey(sig);
     if (!sig.smart && !sig.customId && !sig.bookmark) {
-      const matching = members.filter((m) => registrableDomain(m.url) === sig.domain).length;
+      // A domain group re-adopts on a majority of the FAMILY, a subdomain
+      // group on a majority of its own host - the same claim each one makes
+      // while it is alive.
+      const keyOf = (url) => (sigKey === sig.domain ? registrableDomain(url) : hostKey(url));
+      const matching = members.filter((m) => keyOf(m.url) === sigKey).length;
       if (matching < Math.ceil(members.length / 2)) continue;
     }
     ourGroups[group.id] = {
       domain: sig.smart || sig.customId || sig.bookmark ? null : sig.domain,
+      siteKey: sig.smart || sig.customId || sig.bookmark ? null : sigKey,
       title: group.title,
       color: group.color,
       windowId: group.windowId,
@@ -1587,9 +1657,19 @@ async function readoptGroups(candidates = null) {
 async function createOurGroup(
   tabIds,
   windowId,
-  { domain, title, color, smart = false, other = false, customId = null, bookmark = false },
+  {
+    domain,
+    siteKey = null, // the site this group answers for: domain, or a host once split
+    title,
+    color,
+    smart = false,
+    other = false,
+    customId = null,
+    bookmark = false,
+  },
   meta = null, // out-param: meta.adopted = the returned gid was a reused twin, NOT a new group
 ) {
+  const key = siteKey || domain || null;
   // Twin guard (native-groups-compat): one live group per OUR label per
   // window. A same-labelled group already live here - ours, or a chip-restored
   // copy still carrying our signature - is REUSED, never twinned: same-named
@@ -1620,7 +1700,10 @@ async function createOurGroup(
       (entry.customId || null) === (customId || null) &&
       !!entry.smart === !!smart &&
       !!entry.bookmark === !!bookmark &&
-      (smart || customId || bookmark ? true : entry.domain === domain);
+      // Same site, not merely the same family: "Google (google.com)" and
+      // "Console (console.google.com)" are two kinds of one family and never
+      // adopt each other's tabs.
+      (smart || customId || bookmark ? true : entrySiteKey(entry) === key);
     if (kindMatches) {
       let joined = 0;
       for (const id of tabIds) {
@@ -1633,9 +1716,9 @@ async function createOurGroup(
       return joined ? twin.id : null;
     }
     // A same-labelled group of a DIFFERENT kind lives here. Site groups fall
-    // back to the full domain as the title (the registered-collision rule,
+    // back to the bare site key as the title (the registered-collision rule,
     // extended to live groups).
-    if (!smart && !customId && !bookmark && domain) finalTitle = domain;
+    if (!smart && !customId && !bookmark && key) finalTitle = key;
     // A topic the engine invented never mints onto a taken label: the model
     // picks names from the same small vocabulary every run, so "beside" is
     // not a rare honest twin here - it is a second, third and fourth chip
@@ -1662,6 +1745,7 @@ async function createOurGroup(
   const ourGroups = await getOurGroups();
   ourGroups[gid] = {
     domain: smart || customId || bookmark ? null : domain,
+    siteKey: smart || customId || bookmark ? null : key,
     title: finalTitle,
     color,
     windowId,
@@ -1682,7 +1766,7 @@ async function createOurGroup(
         ? { title: finalTitle, color, smart: false, bookmark: true }
         : smart
           ? { title: finalTitle, color, smart: true, other }
-          : { domain, title: finalTitle, color, smart: false },
+          : { domain, siteKey: key, title: finalTitle, color, smart: false },
   );
   for (const id of tabIds) {
     const st = await getTabState(id);
@@ -1718,18 +1802,6 @@ async function addToOurGroup(tabId, gid) {
     await putTabState(tabId, st);
   }
   return true;
-}
-
-// Group title collision: two different domains would both label "Github"
-// (github.com vs github.io) - the second falls back to the full domain.
-function groupTitleFor(ourGroups, windowId, domain) {
-  const label = cleanLabel(domain);
-  for (const g of Object.values(ourGroups)) {
-    if (g.windowId === windowId && labelKey(g.title) === labelKey(label) && g.domain !== domain) {
-      return domain;
-    }
-  }
-  return label;
 }
 
 // The user's rule group in a window: reuse the registered one, adopt an
@@ -1814,7 +1886,12 @@ function claimMisfit(owner, url, domain, customs) {
     const rule = customs.find((c) => c.id === owner.customId);
     return !(rule && customRuleFor([rule], url));
   }
-  return owner.domain != null && owner.domain !== domain;
+  if (owner.domain == null) return false;
+  // A domain group claims its whole family, subdomains included - that is why
+  // a single-tab subdomain sits in it without being a misfit. A subdomain
+  // group claims exactly its host, so a sibling that navigated away IS one.
+  const key = entrySiteKey(owner);
+  return key === owner.domain ? owner.domain !== domain : hostKey(url) !== key;
 }
 
 // At-rest ledger for link navigations that left a tab's page on a domain
@@ -1943,10 +2020,17 @@ async function rehomeNavigated(tabId, st, inheritGid, opts = {}) {
   ) {
     if (await addToOurGroup(tab.id, inheritGid)) return;
   }
-  if (domain && !(await isStruck("group", domain))) {
-    const existing = findOurGroup(ourGroups, tab.windowId, domain);
+  // Its own subdomain group first, then the family group: while the family is
+  // split the sibling group is the right home, and while it is whole there is
+  // no subdomain group to find. No plan is consulted here - the groups that
+  // exist ARE the plan.
+  const host = hostKey(tab.url);
+  for (const key of host && host !== domain ? [host, domain] : [domain]) {
+    if (!key || (await isStruck("group", key))) continue;
+    const existing = findOurGroup(ourGroups, tab.windowId, key);
+    if (existing == null) continue;
     if (existing === tab.groupId) return; // already right
-    if (existing != null && (await addToOurGroup(tab.id, existing))) return;
+    if (await addToOurGroup(tab.id, existing)) return;
   }
   if (!inOur || inOur.other) return; // loose stays loose here; Other IS the fallback
 
@@ -2087,6 +2171,191 @@ async function routeCustoms(pool, windowId, createdGids) {
   return { rest, grouped };
 }
 
+// --- the subdomain split --------------------------------------------------------
+// One site group per registrable domain is the right answer until the domain
+// IS the browsing session: twelve google.com tabs in one group stopped being
+// navigation. Past a threshold (setting, default 5) the family is keyed by
+// host instead, so console.google.com gets its own group - but only the
+// subdomains worth a group take one, and the singletons stay in the domain
+// group (a peeled loner would land in "Other", which is worse than before).
+//
+// TWO functions and no third: splitFamiliesFor DECIDES which families are
+// host-keyed in a window, reconcileSplits makes the groups that already exist
+// agree with that decision. Placement itself is untouched - it just asks
+// siteKeyOf for the key. Anything that answers "which group does this tab
+// belong to" a second time is the split-brain this design exists to avoid.
+
+async function getSplitSettle() {
+  const { splitSettle = {} } = await chrome.storage.session.get("splitSettle");
+  return splitSettle;
+}
+
+async function putSplitSettle(stamps) {
+  const fresh = {};
+  for (const [key, at] of Object.entries(stamps)) {
+    if (now() - at < SPLIT_STAMP_TTL_MS) fresh[key] = at; // closed windows leave stamps behind
+  }
+  await chrome.storage.session.set({ splitSettle: fresh });
+}
+
+// Which families are keyed by host in this window RIGHT NOW.
+// Counted: only what the site bucket may actually place - loose tabs, tabs in
+// our own site groups and tabs parked in our catch-all. A tab held by a rule,
+// a bookmark group, a topic or a hand-made group is somebody else's decision
+// and never votes on the split.
+// opts.immediate - an explicit run (the user pressed Organize): a family that
+// fell under the threshold merges back at once instead of waiting out the
+// settle delay.
+async function splitFamiliesFor(windowId, settings, { immediate = false } = {}) {
+  const limit = settings.subdomainSplitAfter;
+  const ourGroups = await getOurGroups();
+  const alreadySplit = new Set();
+  for (const g of Object.values(ourGroups)) {
+    if (g.windowId !== windowId || g.smart || g.other || g.customId || g.bookmark) continue;
+    const key = entrySiteKey(g);
+    if (g.domain && key && key !== g.domain) alreadySplit.add(g.domain);
+  }
+  if (!limit && !alreadySplit.size) return new Set(); // off and nothing to undo: free
+
+  const counts = new Map(); // family -> Map(host -> tabs)
+  for (const t of await chrome.tabs.query({ windowId, pinned: false })) {
+    if (isFamilyLocked(t.id) || !normalizeUrl(t.url)) continue;
+    if (t.groupId !== -1 && t.groupId != null) {
+      const owner = ourGroups[t.groupId];
+      if (!owner || owner.smart || owner.customId || owner.bookmark) continue;
+    }
+    const family = registrableDomain(t.url);
+    if (!family) continue;
+    const host = hostKey(t.url) || family;
+    if (!counts.has(family)) counts.set(family, new Map());
+    const hosts = counts.get(family);
+    hosts.set(host, (hosts.get(host) || 0) + 1);
+  }
+
+  const stamps = await getSplitSettle();
+  let stampsDirty = false;
+  const next = new Set();
+  for (const family of new Set([...counts.keys(), ...alreadySplit])) {
+    const hosts = counts.get(family) || new Map();
+    let total = 0;
+    for (const n of hosts.values()) total += n;
+    const stampKey = `${windowId}:${family}`;
+    // Crowded AND worth splitting: at least one subdomain can field a group of
+    // its own. Six tabs on six different hosts would only churn the registry.
+    const peelable = [...hosts].some(([host, n]) => host !== family && n >= 2);
+    if (limit > 0 && total > limit && (peelable || alreadySplit.has(family))) {
+      next.add(family);
+      if (stamps[stampKey] != null) {
+        delete stamps[stampKey];
+        stampsDirty = true;
+      }
+      continue;
+    }
+    if (!alreadySplit.has(family)) continue; // whole family, stays whole
+    if (immediate) {
+      if (stamps[stampKey] != null) {
+        delete stamps[stampKey];
+        stampsDirty = true;
+      }
+      continue; // merge back now: the user asked for order
+    }
+    if (stamps[stampKey] == null) {
+      stamps[stampKey] = now();
+      stampsDirty = true;
+    }
+    if (now() - stamps[stampKey] < SPLIT_SETTLE_MS) {
+      next.add(family); // still settling: the strip holds still
+      continue;
+    }
+    delete stamps[stampKey];
+    stampsDirty = true;
+  }
+  if (stampsDirty) await putSplitSettle(stamps);
+  return next;
+}
+
+// Make the groups that EXIST agree with the key: peel the subdomains out of a
+// crowded domain group, gather them back when the family is whole again.
+// Loose tabs are none of this function's business - the normal placement pass
+// handles them with the same key, one pass later at the worst.
+async function reconcileSplits(windowId, families, settings) {
+  const snapshot = Object.entries(await getOurGroups());
+  let moved = 0;
+  for (const [gidStr, owner] of snapshot) {
+    if (owner.windowId !== windowId) continue;
+    if (owner.smart || owner.other || owner.customId || owner.bookmark || !owner.domain) continue;
+    if (isProtectedTitle(settings, owner.title)) continue; // the user named it
+    const here = entrySiteKey(owner);
+    const members = await chrome.tabs.query({ groupId: Number(gidStr) });
+    const wanted = new Map(); // site key -> members that should carry it
+    for (const m of members) {
+      if (isFamilyLocked(m.id) || !normalizeUrl(m.url)) continue;
+      const st = await getTabState(m.id);
+      if (st && st.ungroupedByUser) continue; // pulled out once: hands off
+      const key = siteKeyOf(m.url, families);
+      if (!key || key === here) continue;
+      if (!wanted.has(key)) wanted.set(key, []);
+      wanted.get(key).push(m);
+    }
+    for (const [key, list] of wanted) {
+      const target = findOurGroup(await getOurGroups(), windowId, key);
+      if (target != null) {
+        for (const t of list) if (await addToOurGroup(t.id, target)) moved++;
+        continue;
+      }
+      // The same floor as everywhere else: a group is born at two members.
+      // A lone subdomain stays in the domain group - that IS its home.
+      if (list.length < 2) continue;
+      const gid = await createOurGroup(list.map((t) => t.id), windowId, {
+        domain: registrableDomain(list[0].url),
+        siteKey: key,
+        title: siteGroupTitle(key),
+        color: colorFor(key),
+      });
+      if (gid != null) moved += list.length;
+    }
+  }
+  return moved;
+}
+
+// One-time title migration: site groups minted before the "Label (host)"
+// format keep their ownership and get the new title. The registry entry is
+// written BEFORE the API call - tabGroups.onUpdated disowns any group whose
+// live title differs from its entry, and that handler consumes no self-op
+// marker for renames, so the entry is the only thing that can vouch for us.
+async function migrateSiteTitles(windowId, settings) {
+  const snapshot = Object.entries(await getOurGroups());
+  let renamed = 0;
+  for (const [gidStr, owner] of snapshot) {
+    if (owner.windowId !== windowId) continue;
+    if (owner.smart || owner.other || owner.customId || owner.bookmark || !owner.domain) continue;
+    if (isProtectedTitle(settings, owner.title)) continue;
+    const key = entrySiteKey(owner);
+    const want = siteGroupTitle(key);
+    if (owner.title === want || !isLegacySiteTitle(owner.title, key)) continue;
+    const gid = Number(gidStr);
+    if (!(await quiet(chrome.tabGroups.get, gid))) continue;
+    const oldTitle = owner.title;
+    const ourGroups = await getOurGroups();
+    if (!ourGroups[gid]) continue;
+    ourGroups[gid].title = want;
+    await putOurGroups(ourGroups);
+    await quiet(chrome.tabGroups.update, gid, { title: want });
+    // The proof of ownership travels with the title, in the same step.
+    await removeGroupSig(oldTitle, owner.color, gid);
+    await upsertGroupSig({
+      domain: owner.domain,
+      siteKey: key,
+      title: want,
+      color: owner.color,
+      smart: false,
+    });
+    renamed++;
+    traceDiag(`site group ${gid} retitled "${oldTitle}" -> "${want}"`);
+  }
+  return renamed;
+}
+
 // Continuous mode: gentle - only a tab's FIRST commit, never a re-shuffle.
 // The autoGroup gate lives in the caller (handleCommit routes off/site/topic).
 async function groupOnCommit(tabId, st) {
@@ -2100,26 +2369,47 @@ async function groupOnCommit(tabId, st) {
   if (st.ungroupedByUser) return; // pulled out once: hands off for the session
   const domain = st.domain;
   if (!domain || !normalizeUrl(st.url)) return; // a site group needs a site
-  if (await isStruck("group", domain)) return;
+
+  // This commit may be the one that makes the family crowded, so the decision
+  // is asked here too - and the groups that already exist follow it before the
+  // tab is placed, otherwise the peel would wait for the next review.
+  const settings = await getSettings();
+  const families =
+    settings.subdomainSplitAfter > 0 ? await splitFamiliesFor(tab.windowId, settings) : new Set();
+  if (families.size) await reconcileSplits(tab.windowId, families, settings);
+  const siteKey = siteKeyOf(st.url, families);
+  if (await isStruck("group", siteKey)) return;
 
   const ourGroups = await getOurGroups();
-  const existing = findOurGroup(ourGroups, tab.windowId, domain);
-  if (existing != null) {
-    if (await addToOurGroup(tab.id, existing)) return;
-  }
+  // Three answers in order, and the order is the whole rule: its own group,
+  // else a group formed with its peers, else the family group. Asking the
+  // family first is what a first draft did - and a subdomain's second tab
+  // then joined the family group instead of forming the group it had just
+  // earned, because the family group answers for it too.
+  const existing = findOurGroup(ourGroups, tab.windowId, siteKey);
+  if (existing != null && (await addToOurGroup(tab.id, existing))) return;
   // Min size 2: a one-tab group is strip churn with zero organizational
   // value. The group is born the moment a second same-domain tab exists -
   // counting the ones parked in OUR catch-all: "Other" holds leftovers, not
   // decisions, so a real site group always wins them back. Hand-made groups
   // are untouchable, as ever.
+  // While the family is split, the family group is a source too: THIS commit
+  // may be the second tab of a subdomain whose first one sits in the domain
+  // group, and reconcile could not see it - it was still loose back then.
+  const canDraftFrom = (t) => {
+    if (t.groupId === -1 || t.groupId == null) return true;
+    const owner = ourGroups[t.groupId];
+    if (!owner) return false; // a hand-made group is never a source
+    if (isProtectedTitle(settings, owner.title)) return false; // the user's lock
+    if (owner.other) return true;
+    return siteKey !== domain && entrySiteKey(owner) === domain;
+  };
   const peers = (await chrome.tabs.query({ windowId: tab.windowId, pinned: false })).filter(
     (t) =>
       t.id !== tab.id &&
       !isFamilyLocked(t.id) &&
-      (t.groupId === -1 ||
-        t.groupId == null ||
-        (ourGroups[t.groupId] && ourGroups[t.groupId].other)) &&
-      registrableDomain(t.url) === domain &&
+      canDraftFrom(t) &&
+      siteKeyOf(t.url, families) === siteKey &&
       !isEphemeralUrl(t.url),
   );
   const eligible = [];
@@ -2127,25 +2417,35 @@ async function groupOnCommit(tabId, st) {
     const peerSt = await getTabState(peer.id);
     if (!peerSt || !peerSt.ungroupedByUser) eligible.push(peer);
   }
-  if (!eligible.length) return;
-  await createOurGroup([tab.id, ...eligible.map((t) => t.id)], tab.windowId, {
-    domain,
-    title: groupTitleFor(ourGroups, tab.windowId, domain),
-    color: colorFor(domain),
-  });
+  if (eligible.length) {
+    await createOurGroup([tab.id, ...eligible.map((t) => t.id)], tab.windowId, {
+      domain,
+      siteKey,
+      title: siteGroupTitle(siteKey),
+      color: colorFor(siteKey),
+    });
+    return;
+  }
+  // A subdomain that cannot field a group of its own is not homeless: the
+  // family group holds it, which is exactly what the peel leaves behind.
+  if (siteKey !== domain) {
+    const base = findOurGroup(ourGroups, tab.windowId, domain);
+    if (base != null) await addToOurGroup(tab.id, base);
+  }
 }
 
 // Bucket a pool by site. Only real websites qualify - a file:// or an
-// extension page has no domain to name a group after.
-function bucketBySite(pool) {
-  const byDomain = new Map();
+// extension page has no domain to name a group after. The key is the site
+// key, so a split family buckets by host without this function knowing why.
+function bucketBySite(pool, families) {
+  const bySite = new Map();
   for (const t of pool) {
-    const domain = registrableDomain(t.url);
-    if (!domain || !normalizeUrl(t.url)) continue;
-    if (!byDomain.has(domain)) byDomain.set(domain, []);
-    byDomain.get(domain).push(t);
+    const key = siteKeyOf(t.url, families);
+    if (!key || !normalizeUrl(t.url)) continue;
+    if (!bySite.has(key)) bySite.set(key, []);
+    bySite.get(key).push(t);
   }
-  return byDomain;
+  return bySite;
 }
 
 // THE deterministic placer: rules first (a standing order outranks
@@ -2154,7 +2454,7 @@ function bucketBySite(pool) {
 // placement out of it; only the POLICY differs, and policy is an argument:
 //   siteBuckets - may this pass mint site groups?
 //   park        - may this pass park leftovers in "Other"?
-async function organizePool(windowId, pool, { siteBuckets, park, createdGids }) {
+async function organizePool(windowId, pool, { siteBuckets, park, createdGids, explicit = false }) {
   let grouped = 0;
   let groupsCreated = 0;
   const before = createdGids.length;
@@ -2163,9 +2463,30 @@ async function organizePool(windowId, pool, { siteBuckets, park, createdGids }) 
   groupsCreated += createdGids.length - before;
 
   if (siteBuckets) {
-    for (const [domain, list] of bucketBySite(routed.rest)) {
+    const settings = await getSettings();
+    // One decision per pass, taken before anything moves: which families are
+    // keyed by host here. Existing groups follow it first, then the loose
+    // tabs below are placed with the very same key.
+    const families = await splitFamiliesFor(windowId, settings, { immediate: explicit });
+    grouped += await reconcileSplits(windowId, families, settings);
+    const buckets = bucketBySite(routed.rest, families);
+    // Inside a split family, subdomains too small for a group of their own
+    // fall back together into the family bucket: the peel leaves singletons in
+    // the domain group, it does not scatter them into the catch-all.
+    if (families.size) {
       const ourGroups = await getOurGroups();
-      const existing = findOurGroup(ourGroups, windowId, domain);
+      for (const [key, list] of [...buckets]) {
+        const family = registrableDomain(list[0].url);
+        if (key === family || !families.has(family)) continue;
+        if (list.length >= 2 || findOurGroup(ourGroups, windowId, key) != null) continue;
+        buckets.delete(key);
+        buckets.set(family, [...(buckets.get(family) || []), ...list]);
+      }
+    }
+    for (const [key, list] of buckets) {
+      const ourGroups = await getOurGroups();
+      const domain = registrableDomain(list[0].url);
+      const existing = findOurGroup(ourGroups, windowId, key);
       if (existing != null) {
         for (const t of list) {
           if (await addToOurGroup(t.id, existing)) grouped++;
@@ -2175,7 +2496,7 @@ async function organizePool(windowId, pool, { siteBuckets, park, createdGids }) 
         const gid = await createOurGroup(
           list.map((t) => t.id),
           windowId,
-          { domain, title: groupTitleFor(ourGroups, windowId, domain), color: colorFor(domain) },
+          { domain, siteKey: key, title: siteGroupTitle(key), color: colorFor(key) },
           meta,
         );
         if (gid != null) {
@@ -2247,6 +2568,7 @@ async function organizeNow(scope, currentWindowId) {
       siteBuckets: true,
       park: settings.otherGroup,
       createdGids,
+      explicit: true, // the user asked for order: a shrunk family merges back now
     });
     grouped += res.grouped;
     groupsCreated += res.groupsCreated;
@@ -2336,6 +2658,9 @@ async function reviewPlaceable(windowId = null) {
     // behind the autoGroup gate: "do not auto-group" is about FORMING groups,
     // and a group of one is not a grouping (customer, 2026-07-19).
     const dissolved = await dissolveLoneGroups(win.id);
+    // The site-group title format changed once (label -> "Label (host)"); the
+    // groups that predate it are renamed here, keeping their ownership.
+    const renamed = settings.autoGroup !== "off" ? await migrateSiteTitles(win.id, settings) : 0;
     const pool = [];
     if (settings.autoGroup !== "off") {
       const ourGroups = await getOurGroups();
@@ -2348,15 +2673,20 @@ async function reviewPlaceable(windowId = null) {
     }
     // No rememberOrganize: a background pass owns no undo slot. Overwriting
     // it would destroy the undo of the user's OWN Organize click.
-    if (pool.length) {
-      await organizePool(win.id, pool, {
+    // Called even with an empty pool while site buckets are live: peeling a
+    // crowded family and merging a settled one both act on tabs that are
+    // already grouped, and those are never in the pool.
+    let placed = 0;
+    if (pool.length || siteBuckets) {
+      const res = await organizePool(win.id, pool, {
         siteBuckets,
         park: settings.otherGroup,
         createdGids: [],
       });
+      placed = res.grouped;
     }
     // A vanished group changes the layout even when nothing was placed.
-    if (pool.length || dissolved) await applySort(win.id);
+    if (pool.length || dissolved || renamed || placed) await applySort(win.id);
   }
 }
 
@@ -2595,7 +2925,7 @@ async function collapseScan() {
   for (const [gidStr, g] of Object.entries(ourGroups)) {
     const gid = Number(gidStr);
     if (now() - (g.lastTouchedAt || 0) < afterMs) continue;
-    const strikeKey = g.smart ? `smart:${g.title}` : g.domain;
+    const strikeKey = g.smart ? `smart:${g.title}` : entrySiteKey(g);
     if (await isStruck("collapse", strikeKey)) continue;
     const group = await quiet(chrome.tabGroups.get, gid);
     if (!group) {
@@ -2676,14 +3006,20 @@ async function regroupRestored(tab, entry) {
   const domain = entry.domain || registrableDomain(entry.url);
   if (!domain) return;
   const ourGroups = await getOurGroups();
-  const existing = findOurGroup(ourGroups, tab.windowId, domain);
+  // Its own subdomain group first if the family is split here, the family
+  // group otherwise - the archive remembers a site, not a split decision.
+  const host = hostKey(entry.url);
+  const existing =
+    (host && host !== domain ? findOurGroup(ourGroups, tab.windowId, host) : null) ??
+    findOurGroup(ourGroups, tab.windowId, domain);
   if (existing != null) {
     await addToOurGroup(tab.id, existing);
     return;
   }
   await createOurGroup([tab.id], tab.windowId, {
     domain,
-    title: entry.groupTitle || groupTitleFor(ourGroups, tab.windowId, domain),
+    siteKey: domain,
+    title: entry.groupTitle || siteGroupTitle(domain),
     color: entry.groupColor || colorFor(domain),
   });
 }
@@ -3261,29 +3597,23 @@ async function smartRunWindow(windowId, pool, totalPool, done, run, settings, op
     // fight each other forever). An explicit run may - the user asked.
     if (siteFallback && (aiFailures > 0 || loose.length > rest.length / 2)) {
       run.fellBack = true;
-      const byDomain = new Map();
-      const exotic = [];
-      for (const t of loose) {
-        const domain = registrableDomain(t.url);
-        if (!normalizeUrl(t.url) || !domain) {
-          exotic.push(t); // not a website: never a site group, Other material
-          continue;
-        }
-        if (!byDomain.has(domain)) byDomain.set(domain, []);
-        byDomain.get(domain).push(t);
-      }
+      // The fallback IS the site path, so it speaks the same site key: a
+      // crowded family lands in subdomain groups here too.
+      const families = await splitFamiliesFor(windowId, settings);
+      const exotic = loose.filter((t) => !normalizeUrl(t.url) || !registrableDomain(t.url));
+      const bySite = bucketBySite(loose, families);
       loose = [];
-      for (const [domain, list] of byDomain) {
+      for (const [key, list] of bySite) {
         if (list.length >= 2) {
-          const ourGroups = await getOurGroups();
           const meta = {};
           const gid = await createOurGroup(
             list.map((t) => t.id),
             windowId,
             {
-              domain,
-              title: groupTitleFor(ourGroups, windowId, domain),
-              color: colorFor(domain),
+              domain: registrableDomain(list[0].url),
+              siteKey: key,
+              title: siteGroupTitle(key),
+              color: colorFor(key),
             },
             meta,
           );
@@ -3636,7 +3966,15 @@ async function handleUi(request) {
         for (const win of await normalWindows()) scheduleSortAssert(win.id, 50);
       }
       // What can be placed may have changed: let the review look again.
-      if (request.key === "autoGroup" || request.key === "otherGroup") await bumpPlaceableGen();
+      // A new split threshold re-keys existing groups, so it belongs here too -
+      // the review peels or merges them on the next pass.
+      if (
+        request.key === "autoGroup" ||
+        request.key === "otherGroup" ||
+        request.key === "subdomainSplitAfter"
+      ) {
+        await bumpPlaceableGen();
+      }
       // The pages repaint from THIS answer - the pairing may have moved a
       // second key, and a page that repainted from its own optimistic guess
       // would show a state the engine does not have.
@@ -3810,6 +4148,7 @@ async function handleUi(request) {
             siteBuckets: true,
             park: false, // already parked: whatever finds no home just stays
             createdGids,
+            explicit: true,
           });
           await applySort(request.windowId);
           await rememberOrganize(createdGids);
@@ -4485,7 +4824,7 @@ chrome.tabGroups.onUpdated.addListener((group) => {
       // Expanding via OUR popup buttons is the user commanding us, not the
       // user fighting our automation - no strike then.
       if (!(await consumeSelfOp("groupexpand", group.id))) {
-        await strike("collapse", ours.smart ? `smart:${ours.title}` : ours.domain);
+        await strike("collapse", ours.smart ? `smart:${ours.title}` : entrySiteKey(ours));
       }
     }
     ours.windowId = group.windowId;

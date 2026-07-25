@@ -197,6 +197,12 @@
   "optGroupsHeader": {
     "message": "Groupes"
   },
+  "optSubdomainSplit": {
+    "message": "Diviser par sous-domaine au-delà de"
+  },
+  "optSubdomainSplitHint": {
+    "message": "Un site comptant plus d'onglets est divisé par sous-domaine : console.google.com obtient son propre groupe. Les sous-domaines à un seul onglet restent dans le groupe du site. 0 désactive."
+  },
   "optCollapse": {
     "message": "Replier les groupes inactifs après"
   },

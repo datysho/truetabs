@@ -30,6 +30,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let browser;
 let baseUrl; // http://127.0.0.1:port
 let altUrl; // http://localhost:port - a second "site" for cross-domain tests
+// One registrable domain with REAL subdomains, which loopback cannot express:
+// 127.0.0.1 and localhost are two families, not a family and its subdomain.
+// Chrome resolves *.shop.test here through --host-resolver-rules and the
+// fixture server answers on any Host. famUrl() -> http://shop.test:port,
+// famUrl("console") -> http://console.shop.test:port.
+let famUrl;
 let currentStep = "";
 const results = [];
 
@@ -264,6 +270,7 @@ async function resetWorld() {
       "pausedUntil",
       "breakerNotifiedAt",
       "mismatchIdx",
+      "splitSettle",
     ]);
     await chrome.storage.local.remove(["ourGroupSigs", "lastBatch", "counters"]);
     const { archive } = await chrome.storage.local.get("archive");
@@ -330,6 +337,7 @@ async function main() {
   const port = server.address().port;
   baseUrl = `http://127.0.0.1:${port}`;
   altUrl = `http://localhost:${port}`;
+  famUrl = (sub) => `http://${sub ? `${sub}.` : ""}shop.test:${port}`;
 
   browser = await puppeteer.launch({
     headless: !process.env.HEADFUL,
@@ -338,6 +346,8 @@ async function main() {
       `--load-extension=${EXTENSION_DIR}`,
       "--no-first-run",
       "--no-default-browser-check",
+      // The subdomain fixtures resolve to the same loopback fixture server.
+      "--host-resolver-rules=MAP *.shop.test 127.0.0.1,MAP shop.test 127.0.0.1",
     ],
   });
 
@@ -3337,8 +3347,12 @@ async function main() {
   await test("native: a topic and a site that share a label never merge", async () => {
     await resetWorld();
     const t1 = await openViaCommit(`${altUrl}/kindSeed`, { active: false });
-    const topicGid = await fabricateOurGroup([t1.id], { title: "127", smart: true, color: "pink" });
-    // two fresh 127.0.0.1 tabs: site grouping wants the label "127" too
+    // The topic sits on the exact label site grouping is about to want.
+    const topicGid = await fabricateOurGroup([t1.id], {
+      title: "Localhost (127.0.0.1)",
+      smart: true,
+      color: "pink",
+    });
     const s1 = await openViaCommit(`${baseUrl}/kindA`, { active: false });
     const s2 = await openViaCommit(`${baseUrl}/kindB`, { active: false });
     await waitFor("site tabs grouped", async () => (await getTab(s2.id)).groupId !== -1);
@@ -3347,8 +3361,278 @@ async function main() {
     const g = await swEval((id) => chrome.tabGroups.get(id), siteGid);
     assert(
       g.title === "127.0.0.1",
-      `the site group fell back to the full domain (got "${g.title}")`,
+      `the site group fell back to the bare site key (got "${g.title}")`,
     );
+  });
+
+  // ------------------------------------------------- the subdomain split
+  // One domain group is the right answer until the domain IS the session:
+  // past the threshold the family is keyed by host, so console.shop.test
+  // gets its own group and the single-tab subdomains stay where they are.
+  const titleOf = async (tabId) => {
+    const tab = await getTab(tabId);
+    if (!tab || tab.groupId === -1 || tab.groupId == null) return null;
+    return (await swEval((gid) => chrome.tabGroups.get(gid), tab.groupId)).title;
+  };
+  const openFamily = (sub, path) => openViaCommit(`${famUrl(sub)}${path}`, { active: false });
+  // The background review only runs when something that could change the
+  // answer happened - a settings write is exactly such an event.
+  const runReview = async (at = Date.now()) => {
+    await ui({ type: "ui:setSetting", key: "autoGroup", value: "site" });
+    await swEval((n) => globalThis.__ttTick({ now: n }), at);
+    await sleep(400);
+  };
+  const splitWorld = async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "autoGroup", value: "site" });
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    const bare = [];
+    for (const n of [1, 2, 3]) bare.push(await openFamily("", `/bare${n}`));
+    const console_ = [];
+    for (const n of [1, 2, 3]) console_.push(await openFamily("console", `/con${n}`));
+    return { bare, console: console_ };
+  };
+
+  await test("groups: a crowded domain peels a 2-tab subdomain", async () => {
+    const { bare, console: con } = await splitWorld();
+    await waitFor("console peeled", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    const conGid = (await getTab(con[2].id)).groupId;
+    assert((await getTab(con[0].id)).groupId === conGid, "first console tab pulled out of the domain group");
+    assert((await getTab(con[1].id)).groupId === conGid, "second console tab too");
+    assert((await titleOf(bare[0].id)) === "Shop (shop.test)", "the domain group keeps its own tabs");
+    assert((await getTab(bare[0].id)).groupId !== conGid, "two groups, one family");
+    const diag = await ui({ type: "ui:diagnostics" });
+    const entry = diag.ourGroups[String(conGid)];
+    assert(entry && entry.siteKey === "console.shop.test", "registered by host");
+    assert(entry.domain === "shop.test", "family remembered");
+  });
+
+  await test("groups: a peel leaves single-tab subdomains in the domain group", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    const bare = [];
+    for (const n of [1, 2, 3]) bare.push(await openFamily("", `/keep${n}`));
+    const docs = await openFamily("docs", "/lonely");
+    const c1 = await openFamily("console", "/c1");
+    const c2 = await openFamily("console", "/c2");
+    await waitFor("split", async () => (await titleOf(c2.id)) === "Console (console.shop.test)");
+    assert((await getTab(c1.id)).groupId === (await getTab(c2.id)).groupId, "both console tabs together");
+    assert(
+      (await titleOf(docs.id)) === "Shop (shop.test)",
+      `a subdomain of one stays in the domain group (got "${await titleOf(docs.id)}")`,
+    );
+    assert((await titleOf(bare[2].id)) === "Shop (shop.test)", "so do the domain's own tabs");
+  });
+
+  await test("groups: a crowded domain with no 2-tab subdomain stays one group", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    const tabs = [];
+    for (const sub of ["a", "b", "c", "d", "e", "f"]) tabs.push(await openFamily(sub, `/${sub}`));
+    await sleep(600);
+    const gid = (await getTab(tabs[1].id)).groupId;
+    assert(gid !== -1, "the family is grouped");
+    for (const t of tabs) {
+      assert((await getTab(t.id)).groupId === gid, "one group holds them all");
+    }
+    assert((await titleOf(tabs[0].id)) === "Shop (shop.test)", "still the domain group");
+  });
+
+  await test("groups: a domain at the threshold keeps one group", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    const tabs = [];
+    for (const n of [1, 2, 3]) tabs.push(await openFamily("", `/t${n}`));
+    for (const n of [1, 2]) tabs.push(await openFamily("console", `/t${n}`));
+    await sleep(600);
+    const gid = (await getTab(tabs[0].id)).groupId;
+    for (const t of tabs) assert((await getTab(t.id)).groupId === gid, "five tabs, one group");
+    assert((await titleOf(tabs[4].id)) === "Shop (shop.test)", "the fifth tab did not trip it");
+  });
+
+  await test("groups: the split setting off keeps one domain group", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 0 });
+    const tabs = [];
+    for (const n of [1, 2, 3, 4]) tabs.push(await openFamily("", `/off${n}`));
+    for (const n of [1, 2, 3, 4]) tabs.push(await openFamily("console", `/off${n}`));
+    await sleep(600);
+    const gid = (await getTab(tabs[0].id)).groupId;
+    for (const t of tabs) assert((await getTab(t.id)).groupId === gid, "eight tabs, one group");
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+  });
+
+  await test("groups: a shrunk split family merges back after the settle delay", async () => {
+    const { bare, console: con } = await splitWorld();
+    await waitFor("split", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    await swEval((id) => chrome.tabs.remove(id), con[2].id); // family back to five
+    await sleep(300);
+    const t0 = Date.now();
+    await runReview(t0); // the settle clock starts here, nothing moves yet
+    assert(
+      (await titleOf(con[0].id)) === "Console (console.shop.test)",
+      "one tab closing does not collapse the strip",
+    );
+    await runReview(t0 + 3 * 60e3); // ...and the merge lands once it has settled
+    await waitFor("merged back", async () => (await titleOf(con[0].id)) === "Shop (shop.test)");
+    assert(
+      (await getTab(con[0].id)).groupId === (await getTab(bare[0].id)).groupId,
+      "one family, one group again",
+    );
+  });
+
+  await test("groups: a family that refills before settling stays split", async () => {
+    const { console: con } = await splitWorld();
+    await waitFor("split", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    await swEval((id) => chrome.tabs.remove(id), con[2].id);
+    await sleep(300);
+    const t0 = Date.now();
+    await runReview(t0); // settle clock started
+    await openFamily("console", "/refill"); // ...and the family is crowded again
+    await runReview(t0 + 3 * 60e3);
+    assert(
+      (await titleOf(con[0].id)) === "Console (console.shop.test)",
+      "the merge was cancelled, not merely delayed",
+    );
+  });
+
+  await test("groups: Organize merges a shrunk split family immediately", async () => {
+    const { bare, console: con } = await splitWorld();
+    await waitFor("split", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    await swEval((id) => chrome.tabs.remove(id), con[2].id);
+    await sleep(300);
+    await ui({ type: "ui:organizeNow", scope: "all" });
+    await waitFor("merged on the click", async () => (await titleOf(con[0].id)) === "Shop (shop.test)");
+    assert(
+      (await getTab(con[0].id)).groupId === (await getTab(bare[0].id)).groupId,
+      "the user asked for order and got it now",
+    );
+  });
+
+  await test("groups: a new tab joins its subdomain group while the family is split", async () => {
+    const { console: con } = await splitWorld();
+    await waitFor("split", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    const conGid = (await getTab(con[0].id)).groupId;
+    const fresh = await openFamily("console", "/joiner");
+    await waitFor("joined", async () => (await getTab(fresh.id)).groupId === conGid);
+    const stranger = await openFamily("mail", "/single");
+    await sleep(500);
+    assert(
+      (await titleOf(stranger.id)) === "Shop (shop.test)",
+      "a subdomain without a group of its own still goes home to the family",
+    );
+  });
+
+  await test("groups: a site group is titled Label (host)", async () => {
+    await resetWorld();
+    const a = await openFamily("", "/titleA");
+    const b = await openFamily("", "/titleB");
+    await waitFor("grouped", async () => (await getTab(b.id)).groupId !== -1);
+    assert((await titleOf(a.id)) === "Shop (shop.test)", "label and host");
+    const l1 = await openViaCommit(`${altUrl}/titleL1`, { active: false });
+    const l2 = await openViaCommit(`${altUrl}/titleL2`, { active: false });
+    await waitFor("loopback grouped", async () => (await getTab(l2.id)).groupId !== -1);
+    assert(
+      (await titleOf(l1.id)) === "Localhost",
+      `a one-word site is its own label (got "${await titleOf(l1.id)}")`,
+    );
+  });
+
+  await test("groups: a loopback address is labelled Localhost, not 127", async () => {
+    await resetWorld();
+    const a = await openViaCommit(`${baseUrl}/loopA`, { active: false });
+    const b = await openViaCommit(`${baseUrl}/loopB`, { active: false });
+    await waitFor("grouped", async () => (await getTab(b.id)).groupId !== -1);
+    assert(
+      (await titleOf(a.id)) === "Localhost (127.0.0.1)",
+      `the dev server reads as a place (got "${await titleOf(a.id)}")`,
+    );
+  });
+
+  await test("groups: a legacy site title migrates without losing ownership", async () => {
+    await resetWorld();
+    const a = await openFamily("", "/legacyA");
+    const b = await openFamily("", "/legacyB");
+    await sleep(300);
+    const gid = await fabricateOurGroup([a.id, b.id], {
+      title: "Shop", // what an older version minted
+      color: "blue",
+      domain: "shop.test",
+    });
+    await runReview();
+    await waitFor("retitled", async () => (await titleOf(a.id)) === "Shop (shop.test)");
+    const diag = await ui({ type: "ui:diagnostics" });
+    assert(diag.ourGroups[String(gid)], "our own rename never disowns the group");
+    const sigs = await swEval(
+      async () => (await chrome.storage.local.get("ourGroupSigs")).ourGroupSigs || [],
+    );
+    assert(
+      sigs.some((s) => s.title === "Shop (shop.test)" && s.siteKey === "shop.test"),
+      "the ownership proof travelled with the title",
+    );
+    assert(!sigs.some((s) => s.title === "Shop"), "the old proof is gone, not duplicated");
+  });
+
+  await test("groups: a protected site group is left alone by the split", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    const bare = [];
+    for (const n of [1, 2, 3]) bare.push(await openFamily("", `/prot${n}`));
+    await waitFor("grouped", async () => (await titleOf(bare[1].id)) === "Shop (shop.test)");
+    await ui({ type: "ui:setSetting", key: "protectedGroups", value: ["Shop (shop.test)"] });
+    const gid = (await getTab(bare[0].id)).groupId;
+    const con = [];
+    for (const n of [1, 2, 3]) con.push(await openFamily("console", `/prot${n}`));
+    await sleep(700);
+    for (const t of con) {
+      assert((await getTab(t.id)).groupId === gid, "a locked group keeps every tab it holds");
+    }
+    await ui({ type: "ui:setSetting", key: "protectedGroups", value: [] });
+  });
+
+  await test("groups: a topic group keeps its model-given title", async () => {
+    await resetWorld();
+    const a = await openFamily("", "/topicA");
+    const b = await openFamily("", "/topicB");
+    await sleep(300);
+    const gid = await fabricateOurGroup([a.id, b.id], { title: "Cats", smart: true, color: "pink" });
+    await runReview();
+    const g = await swEval((id) => chrome.tabGroups.get(id), gid);
+    assert(g.title === "Cats", `the site title format never touches a topic (got "${g.title}")`);
+    const diag = await ui({ type: "ui:diagnostics" });
+    assert(diag.ourGroups[String(gid)], "and it stays ours");
+  });
+
+  await test("groups: a subdomain group survives a restart", async () => {
+    const { console: con } = await splitWorld();
+    await waitFor("split", async () => (await titleOf(con[2].id)) === "Console (console.shop.test)");
+    const conGid = (await getTab(con[0].id)).groupId;
+    await swEval(() => globalThis.__ttSimulateReload());
+    await waitFor("re-settled", async () => (await ui({ type: "ui:getState" })).settled);
+    await forceSettle();
+    const diag = await ui({ type: "ui:diagnostics" });
+    const entry = diag.ourGroups[String(conGid)];
+    assert(entry, "re-adopted after the restart");
+    assert(entry.siteKey === "console.shop.test", "on a majority of its own host, not the family");
+  });
+
+  await test("groups: a rule group outranks the subdomain split", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "subdomainSplitAfter", value: 5 });
+    await ui({
+      type: "ui:customGroups:set",
+      list: [{ id: "rs1", name: "Console rule", domains: ["console.shop.test"], hint: "", on: true }],
+    });
+    const bare = [];
+    for (const n of [1, 2, 3]) bare.push(await openFamily("", `/rule${n}`));
+    const con = [];
+    for (const n of [1, 2, 3]) con.push(await openFamily("console", `/rule${n}`));
+    await waitFor("rule took them", async () => (await titleOf(con[2].id)) === "Console rule");
+    for (const t of con) {
+      assert((await titleOf(t.id)) === "Console rule", "a standing order wins every time");
+    }
+    assert((await titleOf(bare[0].id)) === "Shop (shop.test)", "the rest of the family is untouched");
+    await ui({ type: "ui:customGroups:set", list: [] });
   });
 
   await test("re-home: protection holds for titles longer than the stored cap", async () => {

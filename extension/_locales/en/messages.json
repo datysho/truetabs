@@ -202,6 +202,12 @@
   "optGroupsHeader": {
     "message": "Groups"
   },
+  "optSubdomainSplit": {
+    "message": "Split by subdomain over"
+  },
+  "optSubdomainSplitHint": {
+    "message": "A site holding more tabs than this splits by subdomain: console.google.com gets its own group. Subdomains with a single tab stay in the site group. 0 turns it off."
+  },
   "optCollapse": {
     "message": "Collapse idle groups after"
   },

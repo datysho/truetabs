@@ -197,6 +197,12 @@
   "optGroupsHeader": {
     "message": "Grupos"
   },
+  "optSubdomainSplit": {
+    "message": "Dividir por subdominio a partir de"
+  },
+  "optSubdomainSplitHint": {
+    "message": "Un sitio con más pestañas se divide por subdominio: console.google.com recibe su propio grupo. Los subdominios con una sola pestaña se quedan en el grupo del sitio. 0 lo desactiva."
+  },
   "optCollapse": {
     "message": "Plegar grupos inactivos tras"
   },

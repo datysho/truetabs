@@ -197,6 +197,12 @@
   "optGroupsHeader": {
     "message": "Grupos"
   },
+  "optSubdomainSplit": {
+    "message": "Dividir por subdomínio acima de"
+  },
+  "optSubdomainSplitHint": {
+    "message": "Um site com mais abas passa a ser dividido por subdomínio: console.google.com ganha o próprio grupo. Subdomínios com uma única aba ficam no grupo do site. 0 desliga."
+  },
   "optCollapse": {
     "message": "Recolher grupos inativos após"
   },

@@ -197,6 +197,12 @@
   "optGroupsHeader": {
     "message": "Gruppen"
   },
+  "optSubdomainSplit": {
+    "message": "Nach Subdomain aufteilen ab"
+  },
+  "optSubdomainSplitHint": {
+    "message": "Eine Website mit mehr Tabs wird nach Subdomains aufgeteilt: console.google.com bekommt eine eigene Gruppe. Subdomains mit nur einem Tab bleiben in der Website-Gruppe. 0 schaltet es aus."
+  },
   "optCollapse": {
     "message": "Inaktive Gruppen einklappen nach"
   },

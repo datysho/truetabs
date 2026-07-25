@@ -83,6 +83,12 @@
       .setting select {
         min-width: 130px;
       }
+      /* A count, not a choice: wide enough for two digits and the spinner,
+         never as wide as the selects beside it. */
+      .setting input[type="number"] {
+        width: 72px;
+        text-align: right;
+      }
       .setting textarea {
         width: 100%;
         min-height: 64px;
@@ -374,6 +380,13 @@
             <option value="site" data-i18n="optAutoGroupSite"></option>
             <option value="topic" data-i18n="optAutoGroupTopic"></option>
           </select>
+        </div>
+        <div class="setting">
+          <div class="info">
+            <div class="label" data-i18n="optSubdomainSplit"></div>
+            <div class="hint" data-i18n="optSubdomainSplitHint"></div>
+          </div>
+          <input type="number" id="subdomainSplitAfter" min="0" max="99" step="1" />
         </div>
         <div class="setting">
           <div class="info">
