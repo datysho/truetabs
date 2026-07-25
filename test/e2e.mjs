@@ -1298,6 +1298,54 @@ async function main() {
     assert(bad.ok === false, "unknown key rejected");
   });
 
+  await test("popup count: pinned twins are not a duplicate any button could sweep", async () => {
+    await resetWorld();
+    const before = (await ui({ type: "ui:getState" })).counts.dupes;
+    // Two PINNED copies of one page - exactly what TruePin's mirror puts in
+    // every window, by design, and the two ship as a family. Neither can ever
+    // be a victim (pinned is never closed), so counting them as surplus hung a
+    // permanent red badge on a strip no button would ever tidy.
+    // Pin FIRST, then navigate: a tab pinned before its commit is no victim.
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const tab = await createTab({ url: "about:blank", active: false });
+      await swEval(
+        (id) => new Promise((r) => chrome.tabs.update(id, { pinned: true }, () => r())),
+        tab.id,
+      );
+      await swEval(
+        (tabId, u) =>
+          new Promise((resolve) =>
+            chrome.tabs.update(tabId, { url: u }, () => {
+              void chrome.runtime.lastError;
+              resolve();
+            }),
+          ),
+        tab.id,
+        `${baseUrl}/pinnedTwin`,
+      );
+      ids.push(tab.id);
+    }
+    await sleep(800);
+    assert(
+      (await getTab(ids[0])) !== null && (await getTab(ids[1])) !== null,
+      "both pinned copies survive",
+    );
+    const after = (await ui({ type: "ui:getState" })).counts.dupes;
+    assert(after === before, `pinned twins are not counted (${before} -> ${after})`);
+    await ui({ type: "ui:sweepDupes", scope: "all" });
+    assert(
+      (await getTab(ids[0])) !== null && (await getTab(ids[1])) !== null,
+      "and the sweep agrees: it closes neither",
+    );
+    for (const id of ids) {
+      await swEval(
+        (tid) => new Promise((r) => chrome.tabs.update(tid, { pinned: false }, () => r())),
+        id,
+      );
+    }
+  });
+
   await test("diagnostics: urls only, key masked, trace present", async () => {
     await swEval(() => chrome.storage.local.set({ byokKey: "sk-secret" }));
     const diag = await ui({ type: "ui:diagnostics" });
@@ -2196,6 +2244,55 @@ async function main() {
     );
     await ui({ type: "ui:setSetting", key: "groupsOnTop", value: false });
     await ui({ type: "ui:setSetting", key: "sortGroups", value: "off" });
+  });
+
+  await test("layout: a settled strip stays still - the catch-all's tail is not the loose block's", async () => {
+    await resetWorld();
+    await ui({ type: "ui:setSetting", key: "sortTabs", value: "title" });
+    // Zones OFF (the default): the catch-all owns the very END of the window,
+    // so the loose block ends just BEFORE it. Reading the tail as "the last N
+    // tabs" declared this settled strip unsettled on every pass - each one
+    // re-packed the loose tabs past "Other" and then pushed "Other" back over
+    // them. Same layout, three move events, forever, in front of the user.
+    const extBase = (await findSwTarget()).url().replace("background.js", "");
+    const a1 = await openViaCommit(`${altUrl}/stillA1`, { active: false });
+    const a2 = await openViaCommit(`${altUrl}/stillA2`, { active: false });
+    await waitFor("site group born", async () => (await getTab(a2.id)).groupId !== -1);
+    const windowId = (await getTab(a1.id)).windowId;
+    // Two extension pages: no site to bucket them into, so they stay parked in
+    // the catch-all and a second Organize has nothing left to place. What
+    // remains loose is the run's blank - the tab that makes the tail a question.
+    const p1 = await createTab({ url: `${extBase}options.html`, active: false });
+    const p2 = await createTab({ url: `${extBase}archive.html`, active: false });
+    await sleep(600);
+    await ui({ type: "ui:organizeNow", scope: "window", windowId });
+    await waitFor("the catch-all holds both extension pages", async () => {
+      const g1 = (await getTab(p1.id)).groupId;
+      return g1 !== -1 && (await getTab(p2.id)).groupId === g1;
+    });
+    const loose = (await queryTabs({ windowId })).filter(
+      (t) => !t.pinned && t.groupId === -1 && !/^https?:/.test(t.url),
+    );
+    assert(loose.length === 1, `one loose tab makes the tail a question (${loose.length})`);
+    await sleep(1000); // let every scheduled assert drain
+    step("count the strip moves a second, already-settled Organize makes");
+    await swEval(() => {
+      globalThis.__ttMoveCount = 0;
+      globalThis.__ttMoveProbe = () => {
+        globalThis.__ttMoveCount++;
+      };
+      chrome.tabs.onMoved.addListener(globalThis.__ttMoveProbe);
+      chrome.tabGroups.onMoved.addListener(globalThis.__ttMoveProbe);
+    });
+    await ui({ type: "ui:organizeNow", scope: "window", windowId });
+    await sleep(900);
+    const moved = await swEval(() => {
+      chrome.tabs.onMoved.removeListener(globalThis.__ttMoveProbe);
+      chrome.tabGroups.onMoved.removeListener(globalThis.__ttMoveProbe);
+      return globalThis.__ttMoveCount;
+    });
+    assert(moved === 0, `a settled strip is left alone (${moved} move event(s))`);
+    await ui({ type: "ui:setSetting", key: "sortTabs", value: "off" });
   });
 
   await test("restart: smart topic groups re-adopt by signature - ownership survives", async () => {

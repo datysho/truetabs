@@ -1128,10 +1128,20 @@ function countDupes(tabs) {
   for (const t of tabs) {
     const key = dupeKey(t.url);
     if (!key) continue;
-    buckets.set(key, (buckets.get(key) || 0) + 1);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(t);
   }
   let extra = 0;
-  for (const n of buckets.values()) extra += n - 1;
+  for (const bucket of buckets.values()) {
+    if (bucket.length < 2) continue;
+    // The count draws the same line the sweep does: a pinned tab, a window's
+    // active tab and TruePin's locked zone are never victims, so they are
+    // never "one copy too many" either. Counting them put a permanent red
+    // badge on a strip no button would ever tidy - TruePin mirrors the same
+    // pinned page into every window BY DESIGN, and the two ship as a family.
+    const closable = bucket.filter((t) => !t.pinned && !t.active && !isFamilyLocked(t.id));
+    extra += Math.min(closable.length, bucket.length - 1);
+  }
   return extra + blankSurplus(tabs);
 }
 
@@ -2851,8 +2861,16 @@ async function applySort(windowId) {
       (t) => !t.pinned && !isFamilyLocked(t.id) && (t.groupId === -1 || t.groupId == null),
     );
     const loose = [...looseNow].sort(cmpBy(tabMode));
-    // already true: sorted AND packed at the very end of the window
-    const tailStart = tabs.length - loose.length;
+    // Where the loose block BELONGS - the same layout step 5 enforces. With
+    // zones the group block is at the front and the loose tabs close the
+    // window; WITHOUT zones the catch-all owns the very end, so the loose
+    // block ends just before it. Reading the tail as "the last N tabs" in
+    // that second case declared a settled strip unsettled forever: every
+    // pass re-packed the loose tabs past "Other", step 5 pushed "Other" back
+    // over them, and the strip flickered on every assert with nothing to
+    // show for it.
+    const tailStart =
+      tabs.length - loose.length - (onTop ? 0 : (seq.find((g) => g.other) || { size: 0 }).size);
     const settled = loose.every((t, i) => t.id === looseNow[i].id && t.index === tailStart + i);
     if (!settled) {
       looseMoved = true;
