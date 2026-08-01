@@ -161,11 +161,29 @@
   "optArchiveForeignHint": {
     "message": "Quando desligado, grupos feitos à mão são tratados como escolha deliberada e pulados."
   },
-  "optDiscard": {
-    "message": "Liberar memória mais cedo"
+  "optStaleAction": {
+    "message": "O que acontece com as abas inativas"
   },
-  "optDiscardHint": {
-    "message": "Uma aba na metade do limite de arquivamento é descarregada da memória mas mantém o lugar na barra; clicar nela recarrega a página. Economiza RAM antes do arquivamento."
+  "optStaleActionHint": {
+    "message": "Arquivar fecha a aba e todos os dispositivos sincronizados veem isso. Descarregar libera memória apenas neste dispositivo."
+  },
+  "optStaleActionArchive": {
+    "message": "Arquivar (fechar)"
+  },
+  "optStaleActionDiscard": {
+    "message": "Descarregar da memória"
+  },
+  "optStaleActionBoth": {
+    "message": "Descarregar primeiro, arquivar depois"
+  },
+  "optStaleActionSyncNote": {
+    "message": "Descarregar é local. A aba continua aberta, então um grupo de abas sincronizado a leva para os seus outros dispositivos, carregada como sempre. Só arquivar remove uma aba de todos os dispositivos."
+  },
+  "archiveEmptyDiscard": {
+    "message": "Nada aqui: as abas inativas são descarregadas da memória, não fechadas. Isso muda nas configurações."
+  },
+  "popStaleActionDiscard": {
+    "message": "Descarregando, não fechando - $1 abas hoje, apenas neste dispositivo."
   },
   "optAllowlist": {
     "message": "Nunca arquivar estes sites"

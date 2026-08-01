@@ -74,9 +74,13 @@ WHAT IT DOES
   live membership back, and the popup marks a group that drifted from its
   folder. Closing tabs never touches bookmarks. Definitions travel between
   browsers through Chrome's own bookmark sync.
-- Free memory earlier (optional): a tab going stale can be unloaded from
-  memory before it is archived - it keeps its place in the strip and reloads
-  when you click it.
+- What happens to stale tabs is your choice: archive them (the default -
+  saved, then closed), unload them from memory (they keep their place in the
+  strip and reload when you click them, and nothing is ever closed), or unload
+  first and archive later. One thing to know before you pick: unloading frees
+  memory on the device that does it, while closing is what Chrome's sync
+  carries to your other devices. In the unload modes the archive stays empty
+  by design, and the extension says so on the archive page.
 - Dashboard popup: live counts, one-click actions, merge all windows.
 
 WHY YOU CAN TRUST THE AUTOMATION

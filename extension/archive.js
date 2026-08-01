@@ -204,6 +204,12 @@ async function boot() {
     await ttI18n.init("auto");
   }
   localizeDom();
+  // Under an unload mode this page is empty forever, and an unexplained empty
+  // page reads as a broken extension (lesson invisible-safety-reads-as-broken).
+  // Normalized, not raw: a profile that still stores the retired discardStale
+  // flag must produce the same answer as one that stores staleAction.
+  const action = ttSchema.normalizeSettings(stored).staleAction;
+  if (action !== "archive") $("empty").textContent = t("archiveEmptyDiscard");
   // The TTL note comes straight from stored settings - no engine roundtrip.
   const ttl = (stored && stored.archiveTtl) || "30d";
   const ttlLabel = { "7d": "optDays7", "30d": "optDays30", "90d": "optDays90" }[ttl];

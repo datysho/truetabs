@@ -153,6 +153,7 @@ const getTab = (tabId) =>
                   active: tab.active,
                   windowId: tab.windowId,
                   groupId: tab.groupId,
+                  discarded: tab.discarded,
                 }
               : null,
           );
@@ -808,6 +809,232 @@ async function main() {
     const entry2 = listed2.entries.find((e) => e.url.includes("/pageDelete"));
     const deleted = await ui({ type: "ui:archive:delete", ids: [entry2.id] });
     assert(deleted.deleted === 1, "deleted one");
+  });
+
+  // --- stale action: archive / discard / discard-then-archive --------------------
+  // One clock and one exclusion fence serve all three modes; only the verb
+  // differs. Spec: docs/specs/stale-action-discard.md.
+
+  const setStaleAction = (value) => ui({ type: "ui:setSetting", key: "staleAction", value });
+  const countersNow = () => swEval(() => chrome.storage.local.get("counters"));
+
+  await test("stale: discard mode unloads at the threshold and closes nothing", async () => {
+    await resetWorld();
+    await setStaleAction("discard");
+    const tab = await openViaCommit(`${baseUrl}/discardMe`, { active: false });
+    const future = Date.now() + 25 * 3600e3;
+    await swEval((n) => globalThis.__ttTick({ now: n }), future);
+    await waitFor("tab unloaded", async () => (await getTab(tab.id))?.discarded === true);
+    assert((await getTab(tab.id)) !== null, "the tab is still on the strip");
+    const entries = await archiveEntries();
+    assert(!entries.some((e) => e.url.includes("/discardMe")), "nothing written to the archive");
+    const { counters } = await countersNow();
+    assert(counters.discardedToday >= 1, `the day's unload count moved (${counters?.discardedToday})`);
+    await setStaleAction("archive");
+  });
+
+  await test("stale: discard mode waits for the full threshold, not half", async () => {
+    await resetWorld();
+    await setStaleAction("discard");
+    const tab = await openViaCommit(`${baseUrl}/halfWay`, { active: false });
+    // 13h into a 24h threshold: past half, short of the line.
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 13 * 3600e3);
+    await sleep(600);
+    assert((await getTab(tab.id))?.discarded === false, "half-threshold does not exist in this mode");
+    await setStaleAction("archive");
+  });
+
+  await test("stale: archive mode closes and leaves nothing discarded", async () => {
+    await resetWorld();
+    // Set explicitly rather than trusting the default: a failing test above
+    // dies before its own restore line, and a leaked mode would make this one
+    // fail for a reason that is not its own.
+    await setStaleAction("archive");
+    const tab = await openViaCommit(`${baseUrl}/archiveVerb`, { active: false });
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 25 * 3600e3);
+    await waitFor("archived", async () => (await getTab(tab.id)) === null);
+    const { counters } = await countersNow();
+    assert(!counters.discardedToday, "the archive mode never unloads");
+  });
+
+  await test("stale: discard-then-archive unloads at half and archives at the threshold", async () => {
+    await resetWorld();
+    await setStaleAction("discard-then-archive");
+    const tab = await openViaCommit(`${baseUrl}/twoTiers`, { active: false });
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 13 * 3600e3);
+    await waitFor("unloaded at half", async () => (await getTab(tab.id))?.discarded === true);
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 25 * 3600e3);
+    await waitFor("archived at the threshold", async () => (await getTab(tab.id)) === null);
+    const entries = await archiveEntries();
+    assert(entries.some((e) => e.url.includes("/twoTiers")), "the archive row exists");
+    await setStaleAction("archive");
+  });
+
+  await test("stale: an unloaded tab is not unloaded again", async () => {
+    await resetWorld();
+    await setStaleAction("discard");
+    const tab = await openViaCommit(`${baseUrl}/onlyOnce`, { active: false });
+    const future = Date.now() + 25 * 3600e3;
+    await swEval((n) => globalThis.__ttTick({ now: n }), future);
+    await waitFor("unloaded", async () => (await getTab(tab.id))?.discarded === true);
+    const first = (await countersNow()).counters.discardedToday;
+    await swEval((n) => globalThis.__ttTick({ now: n }), future + 3600e3);
+    await sleep(600);
+    const second = (await countersNow()).counters.discardedToday;
+    assert(second === first, `no repeat unload (${first} -> ${second})`);
+    await setStaleAction("archive");
+  });
+
+  await test("stale: discard mode respects the archive exclusions", async () => {
+    await resetWorld();
+    await setStaleAction("discard");
+    const pinnedTab = await openViaCommit(`${baseUrl}/discPinned`, { active: false });
+    await swEval((id) => chrome.tabs.update(id, { pinned: true }), pinnedTab.id);
+    const activeTab = await openViaCommit(`${baseUrl}/discActive`, { active: true });
+    const allowed = await openViaCommit(`${altUrl}/discAllowed`, { active: false });
+    await ui({ type: "ui:setSetting", key: "archiveAllowlist", value: ["localhost"] });
+    await sleep(300);
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 25 * 3600e3);
+    await sleep(800);
+    assert((await getTab(pinnedTab.id))?.discarded === false, "pinned never unloaded");
+    assert((await getTab(activeTab.id))?.discarded === false, "active never unloaded");
+    assert((await getTab(allowed.id))?.discarded === false, "allowlisted never unloaded");
+    await ui({
+      type: "ui:setSetting",
+      key: "archiveAllowlist",
+      value: ["meet.google.com", "zoom.us", "teams.microsoft.com"],
+    });
+    await setStaleAction("archive");
+  });
+
+  await test("settings: discardStale migrates to staleAction", async () => {
+    // Through the engine's own read path, not the schema in isolation: a
+    // profile that still stores the retired flag must reach the same answer
+    // the popup and the options page paint from.
+    const seen = await swEval(async () => {
+      const before = (await chrome.storage.sync.get("settings")).settings || {};
+      const raw = { ...before };
+      delete raw.staleAction;
+      raw.discardStale = true;
+      await chrome.storage.sync.set({ settings: raw });
+      const migrated = (await globalThis.__ttUiCall({ type: "ui:getState" })).settings.staleAction;
+      await chrome.storage.sync.set({ settings: { ...before, staleAction: "archive" } });
+      const restored = (await globalThis.__ttUiCall({ type: "ui:getState" })).settings.staleAction;
+      return { migrated, restored, schema: ttSchema.normalizeSettings({ discardStale: false }).staleAction };
+    });
+    assert(
+      seen.migrated === "discard-then-archive",
+      `the retired toggle keeps its behaviour (got "${seen.migrated}")`,
+    );
+    assert(seen.schema === "archive", "an off toggle means plain archiving");
+    assert(seen.restored === "archive", "and an explicit value outranks the retired key");
+  });
+
+  await test("stale: discarding keeps the tab id and its group", async () => {
+    await resetWorld();
+    const one = await openViaCommit(`${altUrl}/keepIdA`, { active: false });
+    const two = await openViaCommit(`${altUrl}/keepIdB`, { active: false });
+    await waitFor("group minted", async () => (await getTab(two.id)).groupId !== -1);
+    const groupBefore = (await getTab(two.id)).groupId;
+    await swEval((id) => new Promise((r) => chrome.tabs.discard(id, () => r())), two.id);
+    await sleep(500);
+    const after = await getTab(two.id);
+    assert(after !== null, "the tab id still resolves after a discard");
+    assert(after.discarded === true, "and it reports itself unloaded");
+    assert(after.groupId === groupBefore, "and it stayed in its group");
+    assert(after.url.includes("/keepIdB"), "and it kept its url");
+    assert((await getTab(one.id)) !== null, "its peer is untouched");
+  });
+
+  await test("options: the sync note follows the stale action", async () => {
+    const extBase = (await findSwTarget()).url().replace("background.js", "");
+    const page = await browser.newPage();
+    await page.goto(`${extBase}options.html`, { waitUntil: "networkidle0" });
+    await sleep(600);
+    const read = () => page.evaluate(() => document.getElementById("staleActionSyncNote").hidden);
+    const pick = async (value) => {
+      await page.select("#staleAction", value);
+      await sleep(300);
+      return read();
+    };
+    assert((await read()) === true, "no note under the archive default");
+    assert((await pick("discard")) === false, "the note appears for the unload mode");
+    assert(
+      (await pick("discard-then-archive")) === false,
+      "and for the mode that unloads first",
+    );
+    assert((await pick("archive")) === true, "and goes away again");
+    const text = await page.evaluate(
+      () => document.getElementById("staleActionSyncNote").textContent,
+    );
+    assert(/device/i.test(text), `the note names the device boundary (got "${text.slice(0, 40)}")`);
+    await page.close();
+    await setStaleAction("archive");
+  });
+
+  await test("archive: the empty state names the unload mode", async () => {
+    await ui({ type: "ui:archive:clear", scope: "all" });
+    const extBase = (await findSwTarget()).url().replace("background.js", "");
+    const page = await browser.newPage();
+    const emptyText = async () => {
+      await page.goto(`${extBase}archive.html`, { waitUntil: "networkidle0" });
+      await sleep(500);
+      return page.evaluate(() => {
+        const el = document.getElementById("empty");
+        return { hidden: el.hidden, text: el.textContent };
+      });
+    };
+    const plain = await emptyText();
+    assert(!plain.hidden, "the empty state shows when there is nothing archived");
+    await setStaleAction("discard");
+    const explained = await emptyText();
+    assert(
+      explained.text !== plain.text && /unload|memory/i.test(explained.text),
+      `the unload mode explains its own empty archive (got "${explained.text.slice(0, 48)}")`,
+    );
+    await page.close();
+    await setStaleAction("archive");
+  });
+
+  await test("popup: the unload mode is visible with its daily count", async () => {
+    const extBase = (await findSwTarget()).url().replace("background.js", "");
+    const page = await browser.newPage();
+    const line = async () => {
+      await page.goto(`${extBase}popup.html`, { waitUntil: "networkidle0" });
+      await sleep(700);
+      return page.evaluate(() => document.getElementById("staleMode").textContent);
+    };
+    assert((await line()) === "", "the archive mode says nothing extra");
+    await setStaleAction("discard");
+    const shown = await line();
+    assert(/\d/.test(shown) && shown.length > 0, `the unload mode is named (got "${shown}")`);
+    await page.close();
+    await setStaleAction("archive");
+  });
+
+  await test("archive: a freed tab keeps its group name in the archive row", async () => {
+    await resetWorld();
+    await ui({ type: "ui:archive:clear", scope: "all" });
+    const keeper = await openViaCommit(`${altUrl}/freedKeeper`, { active: false });
+    const peer = await openViaCommit(`${altUrl}/freedPeer`, { active: false });
+    await waitFor("group minted", async () => (await getTab(peer.id)).groupId !== -1);
+    const title = (await swEval((gid) => chrome.tabGroups.get(gid), (await getTab(peer.id)).groupId))
+      .title;
+    // A close by hand shrinks the group to one; the enforcer frees the
+    // survivor on the tick, never under the user's fingers (spec
+    // lone-group-dissolve).
+    await swEval((id) => new Promise((r) => chrome.tabs.remove(id, () => r())), peer.id);
+    await sleep(400);
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now());
+    await waitFor("survivor freed", async () => (await getTab(keeper.id))?.groupId === -1);
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 25 * 3600e3);
+    await waitFor("survivor archived", async () => (await getTab(keeper.id)) === null);
+    const entry = (await archiveEntries()).find((e) => e.url.includes("/freedKeeper"));
+    assert(entry, "the archive row exists");
+    assert(
+      entry.groupTitle === title,
+      `the row remembers the group it lived in (got "${entry.groupTitle}", want "${title}")`,
+    );
   });
 
   await test("groups: second same-site tab mints the group; singleton stays loose", async () => {

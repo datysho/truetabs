@@ -80,6 +80,16 @@
         font-size: 12px;
         margin-top: 2px;
       }
+      /* A property of the chosen mode, not a mistake - so it is marked, not
+         alarmed. Red is reserved for things that went wrong. */
+      .setting .hint.note {
+        border-left: 2px solid var(--accent);
+        padding-left: 8px;
+        margin-top: 6px;
+      }
+      .setting .hint.note[hidden] {
+        display: none !important;
+      }
       .setting select {
         min-width: 130px;
       }
@@ -355,10 +365,15 @@
         </div>
         <div class="setting">
           <div class="info">
-            <div class="label" data-i18n="optDiscard"></div>
-            <div class="hint" data-i18n="optDiscardHint"></div>
+            <div class="label" data-i18n="optStaleAction"></div>
+            <div class="hint" data-i18n="optStaleActionHint"></div>
+            <div class="hint note" id="staleActionSyncNote" data-i18n="optStaleActionSyncNote" hidden></div>
           </div>
-          <input type="checkbox" class="switch" id="discardStale" />
+          <select id="staleAction">
+            <option value="archive" data-i18n="optStaleActionArchive"></option>
+            <option value="discard" data-i18n="optStaleActionDiscard"></option>
+            <option value="discard-then-archive" data-i18n="optStaleActionBoth"></option>
+          </select>
         </div>
         <div class="setting stack">
           <div class="info">

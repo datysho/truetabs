@@ -12,7 +12,6 @@ const SWITCHES = [
   "dedupAuto",
   "archiveNotify",
   "archiveForeignGroups",
-  "discardStale",
   "groupsOnTop",
   "sortAuto",
   "otherGroup",
@@ -25,6 +24,7 @@ const SELECTS = [
   "dedupScope",
   "archiveAfter",
   "archiveTtl",
+  "staleAction",
   "autoGroup",
   "groupCollapseAfter",
   "sortGroups",
@@ -107,6 +107,14 @@ function renderSortRows() {
   const manual = $("sortGroups").value === "off" && $("sortTabs").value === "off";
   $("sortAuto").disabled = manual;
   $("sortAutoRow").classList.toggle("dim", manual);
+}
+
+// Unloading frees memory on THIS device; a close is what sync carries to the
+// others. Anyone picking an unload mode expecting their laptop to get tidier
+// deserves to read that here, not to work it out from an empty archive.
+function renderStaleActionRows() {
+  const action = $("staleAction").value;
+  $("staleActionSyncNote").hidden = action === "archive";
 }
 
 function renderSmartRows() {
@@ -349,6 +357,7 @@ function paintControls() {
         );
       }
       if (id === "sortGroups" || id === "sortTabs") renderSortRows();
+      if (id === "staleAction") renderStaleActionRows();
       if (settings.smartEngine === "builtin") refreshBuiltinStatus();
     });
   }
@@ -451,6 +460,7 @@ function paintControls() {
   if (byokKeyPresent) $("byokKey").value = "********";
   renderSmartRows();
   renderSortRows();
+  renderStaleActionRows();
   refreshByokWarning();
 
   // Auto-save on change - same contract as every other control on this page.

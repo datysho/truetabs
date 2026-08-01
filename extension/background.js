@@ -855,7 +855,7 @@ async function getCounters() {
   const { counters } = await chrome.storage.local.get("counters");
   const today = localDateStr(now());
   if (!counters || counters.date !== today) {
-    return { date: today, archivedToday: 0, dedupedToday: 0, sweptToday: 0 };
+    return { date: today, archivedToday: 0, dedupedToday: 0, sweptToday: 0, discardedToday: 0 };
   }
   return counters;
 }
@@ -1453,13 +1453,36 @@ async function archiveCandidates(settings, scopeWindowId = null) {
   return out;
 }
 
+// The unload verb, the one place it happens. Discarding is not a close: it
+// takes no close token, the tab keeps its id, its place and its group, and
+// nothing is written to the archive because nothing was lost. It is also
+// invisible - to the user, to the archive page and to sync - which is why
+// the count is surfaced (lesson invisible-safety-reads-as-broken).
+async function discardStaleTabs(tabs) {
+  let discarded = 0;
+  for (const tab of tabs) {
+    if (tab.discarded) continue; // already unloaded - by us or by Memory Saver
+    if (await quiet(chrome.tabs.discard, tab.id)) discarded++;
+  }
+  if (discarded) {
+    await bumpCounter("discardedToday", discarded);
+    traceDiag(`discarded ${discarded} (stale)`);
+  }
+  return discarded;
+}
+
 async function archiveBatch(tabs, reason) {
   if (!tabs.length) return { archived: 0, batchId: null };
   const batchId = newBatchId();
   const cache = new Map();
   const entries = [];
   for (const tab of tabs) {
-    entries.push(makeEntry(tab, await groupInfoOf(tab, cache), reason, batchId));
+    // A tab freed by the lone-group enforcer has no live group any more, but
+    // it belonged to one minutes ago - the archive row keeps that name so undo
+    // puts it back where it lived.
+    let groupInfo = await groupInfoOf(tab, cache);
+    if (!groupInfo) groupInfo = (await getTabState(tab.id))?.lastGroup || null;
+    entries.push(makeEntry(tab, groupInfo, reason, batchId));
   }
   // Arm resurrection detection: a page that pops right back after our close
   // is being protected by something (TruePin's manual lock resurrects closed
@@ -2644,6 +2667,14 @@ async function dissolveLoneGroups(windowId = null) {
     // Zero members is Chrome's business: it drops empty groups itself and
     // tabGroups.onRemoved already prunes the registry.
     if (members.length !== 1) continue;
+    // Where the tab CAME FROM, recorded before it is freed: archived later,
+    // it would otherwise reach the archive with no group and come back from
+    // undo loose. The archive reads tab state in the same loop already.
+    const st = await getTabState(members[0].id);
+    if (st) {
+      const lastGroup = { title: owner.title, color: owner.color };
+      await putTabState(members[0].id, { ...st, lastGroup });
+    }
     await markSelfOp("tabgroup", members[0].id);
     await quiet(chrome.tabs.ungroup, [members[0].id]);
     await removeGroupSig(owner.title, owner.color, gid);
@@ -3808,11 +3839,16 @@ async function tick() {
   const settings = await getSettings();
   const afterMs = archiveAfterMs(settings);
   if (afterMs) {
-    // Optional intermediate tier: discard (memory freed, tab stays visible)
-    // at half-threshold. Never both discard and archive in one tick.
+    // ONE clock, ONE exclusion fence, three verbs. The candidate set is the
+    // same in every mode - archiveCandidates is the only place that decides
+    // WHICH tabs are stale, and staleAction decides only what they get.
+    const action = settings.staleAction;
     const candidates = await archiveCandidates(settings);
-    if (settings.discardStale) {
+    if (action === "discard-then-archive") {
+      // The intermediate tier: a tab halfway to the threshold loses its
+      // memory but keeps its place. Never both tiers on one tab in one tick.
       const candidateIds = new Set(candidates.map((t) => t.id));
+      const halfway = [];
       for (const tab of await normalTabs()) {
         if (tab.pinned || tab.active || tab.audible || tab.discarded || isFamilyLocked(tab.id))
           continue;
@@ -3820,13 +3856,20 @@ async function tick() {
         if (!normalizeUrl(tab.url)) continue; // websites only, mirroring archive
         if (allowlistMatch(settings.archiveAllowlist, tab.url)) continue;
         const st = await getTabState(tab.id);
-        if (now() - staleSince(tab, st) >= afterMs / 2) {
-          await quiet(chrome.tabs.discard, tab.id);
-        }
+        if (now() - staleSince(tab, st) >= afterMs / 2) halfway.push(tab);
       }
+      // Collected first, unloaded once: the counter is a read-modify-write on
+      // a shared key, and one call per tab would be both slower and a race
+      // with itself on a real strip (lesson selfclosed-rmw-race).
+      if (halfway.length) await discardStaleTabs(halfway);
     }
     if (candidates.length) {
-      await archiveBatch(candidates.slice(0, ARCHIVE_BATCH_MAX), "auto");
+      // "discard" unloads at the FULL threshold and closes nothing: halving
+      // is the "before the archive gets you" tier, and in this mode nothing
+      // gets you. The strip stops shrinking - stated in the options page,
+      // the archive page and the popup, never left to be discovered.
+      if (action === "discard") await discardStaleTabs(candidates);
+      else await archiveBatch(candidates.slice(0, ARCHIVE_BATCH_MAX), "auto");
     }
   }
   await collapseScan();
@@ -3908,6 +3951,7 @@ async function uiGetState(request) {
       staleNow,
       archivedToday: counters.archivedToday,
       dedupedToday: counters.dedupedToday,
+      discardedToday: counters.discardedToday || 0,
       archiveTotal: archiveCount,
     },
     settings,

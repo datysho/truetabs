@@ -161,11 +161,29 @@
   "optArchiveForeignHint": {
     "message": "Quand désactivé, les groupes faits main sont considérés délibérés et ignorés."
   },
-  "optDiscard": {
-    "message": "Libérer la mémoire plus tôt"
+  "optStaleAction": {
+    "message": "Que faire des onglets inactifs"
   },
-  "optDiscardHint": {
-    "message": "Un onglet à mi-chemin du seuil d'archivage est déchargé de la mémoire mais garde sa place dans la barre ; un clic recharge la page. Économise la RAM avant même l'archivage."
+  "optStaleActionHint": {
+    "message": "L'archivage ferme l'onglet et tous les appareils synchronisés le voient. Le déchargement libère la mémoire sur cet appareil uniquement."
+  },
+  "optStaleActionArchive": {
+    "message": "Les archiver (fermer)"
+  },
+  "optStaleActionDiscard": {
+    "message": "Décharger de la mémoire"
+  },
+  "optStaleActionBoth": {
+    "message": "Décharger d'abord, archiver ensuite"
+  },
+  "optStaleActionSyncNote": {
+    "message": "Le déchargement est local. L'onglet reste ouvert : un groupe d'onglets synchronisé le transmet donc à vos autres appareils, chargé comme d'habitude. Seul l'archivage retire un onglet de tous les appareils."
+  },
+  "archiveEmptyDiscard": {
+    "message": "Rien ici : les onglets inactifs sont déchargés de la mémoire, pas fermés. Cela se change dans les réglages."
+  },
+  "popStaleActionDiscard": {
+    "message": "Déchargement, pas fermeture - $1 onglets aujourd'hui, sur cet appareil seulement."
   },
   "optAllowlist": {
     "message": "Ne jamais archiver ces sites"

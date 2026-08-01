@@ -107,6 +107,12 @@ function render() {
   $("dupeCount").classList.toggle("attention", c.dupes > 0);
   $("staleCount").textContent = c.staleNow;
   $("archivedCount").textContent = c.archivedToday;
+  // Unloading closes nothing, so the archive counter stays at zero and the
+  // work is invisible. Name the mode where the user looks daily.
+  $("staleMode").textContent =
+    state.settings.staleAction === "archive"
+      ? ""
+      : t("popStaleActionDiscard", [String(c.discardedToday || 0)]);
 
   $("dedupToggle").checked = !!state.settings.dedupAuto;
   $("archiveToggle").checked = state.settings.archiveAfter !== "off";
@@ -664,8 +670,12 @@ async function prePaint() {
   $("organizeBtn").textContent =
     s.smartEngine !== "off" ? t("actSmartOrganize") : t("actOrganize");
   const counters = localBag.counters;
-  $("archivedCount").textContent =
-    counters && counters.date === localDate(Date.now()) ? counters.archivedToday || 0 : 0;
+  const today = counters && counters.date === localDate(Date.now()) ? counters : null;
+  $("archivedCount").textContent = today ? today.archivedToday || 0 : 0;
+  $("staleMode").textContent =
+    s.staleAction === "archive"
+      ? ""
+      : t("popStaleActionDiscard", [String((today && today.discardedToday) || 0)]);
   if (localBag.lastBatch && localBag.lastBatch.count > 0) {
     $("undoRow").hidden = false;
     $("undoText").textContent = t("undoRowText", [localBag.lastBatch.count]);

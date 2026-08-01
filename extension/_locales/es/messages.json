@@ -161,11 +161,29 @@
   "optArchiveForeignHint": {
     "message": "Si está desactivado, los grupos hechos a mano se consideran deliberados y se omiten."
   },
-  "optDiscard": {
-    "message": "Liberar memoria antes"
+  "optStaleAction": {
+    "message": "Qué ocurre con las pestañas inactivas"
   },
-  "optDiscardHint": {
-    "message": "Una pestaña a mitad del umbral de archivo se descarga de la memoria pero conserva su sitio en la barra; al hacer clic se recarga la página. Ahorra RAM antes del archivado."
+  "optStaleActionHint": {
+    "message": "Archivar cierra la pestaña y todos los dispositivos sincronizados lo ven. Descargar libera memoria solo en este dispositivo."
+  },
+  "optStaleActionArchive": {
+    "message": "Archivarlas (cerrar)"
+  },
+  "optStaleActionDiscard": {
+    "message": "Descargar de la memoria"
+  },
+  "optStaleActionBoth": {
+    "message": "Descargar primero, archivar después"
+  },
+  "optStaleActionSyncNote": {
+    "message": "Descargar es local. La pestaña sigue abierta, así que un grupo de pestañas sincronizado la lleva igualmente a tus otros dispositivos, cargada como siempre. Solo archivar la quita de todos los dispositivos."
+  },
+  "archiveEmptyDiscard": {
+    "message": "Aquí no hay nada: las pestañas inactivas se descargan de la memoria, no se cierran. Se cambia en Ajustes."
+  },
+  "popStaleActionDiscard": {
+    "message": "Descargando, no cerrando - hoy $1 pestañas, solo en este dispositivo."
   },
   "optAllowlist": {
     "message": "No archivar nunca estos sitios"

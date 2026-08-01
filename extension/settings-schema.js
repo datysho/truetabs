@@ -14,7 +14,12 @@ const ttSchema = (() => {
     archiveTtl: "30d", // "7d" | "30d" | "90d" | "forever"
     archiveForeignGroups: false, // user-made groups are curated intent: skip
     archiveNotify: true, // notification with Undo per auto-batch
-    discardStale: false, // free memory at half-threshold (Chrome has Memory Saver)
+    // What a stale tab GETS. One clock and one exclusion fence serve every
+    // mode - only the verb differs. "discard" never closes, so the strip
+    // stops shrinking; that trade is stated in the options page, the archive
+    // page and the popup, because unloading is device-local while a close
+    // travels to every synced device.
+    staleAction: "archive", // "archive" | "discard" | "discard-then-archive"
     archiveAllowlist: ["meet.google.com", "zoom.us", "teams.microsoft.com"],
     // pillar 3 - groups
     autoGroup: "site", // "off" | "site" | "topic" - how NEW tabs are grouped on first commit
@@ -48,6 +53,7 @@ const ttSchema = (() => {
     dedupScope: ["window", "all"],
     archiveAfter: ["6h", "12h", "24h", "3d", "7d", "off"],
     archiveTtl: ["7d", "30d", "90d", "forever"],
+    staleAction: ["archive", "discard", "discard-then-archive"],
     autoGroup: ["off", "site", "topic"],
     groupCollapseAfter: ["off", "5m", "10m", "30m"],
     sortGroups: ["off", "title", "recent", "opened"],
@@ -96,6 +102,13 @@ const ttSchema = (() => {
     // sort is maintained live now, recency just adds surfacing-on-use.
     if (src.sortTabs === "live") src.sortTabs = "recent";
     if (src.sortGroups === "live") src.sortGroups = "recent";
+    // v1.21 -> v1.22: the discard toggle became one of three stale actions.
+    // The old key described a TIER (unload on the way to the archive); the
+    // new one describes the ACTION, and pure "discard" - never close - is
+    // the mode the toggle could not express.
+    if (!("staleAction" in src) && typeof src.discardStale === "boolean") {
+      src.staleAction = src.discardStale ? "discard-then-archive" : "archive";
+    }
     // v1.10 -> v1.11: the catch-all is not an AI feature any more.
     if (!("otherGroup" in src) && typeof src.smartOther === "boolean") {
       src.otherGroup = src.smartOther;

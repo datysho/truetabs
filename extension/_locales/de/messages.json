@@ -161,11 +161,29 @@
   "optArchiveForeignHint": {
     "message": "Wenn aus, gelten von Hand erstellte Gruppen als bewusste Auswahl und werden übersprungen."
   },
-  "optDiscard": {
-    "message": "Speicher früher freigeben"
+  "optStaleAction": {
+    "message": "Was mit inaktiven Tabs passiert"
   },
-  "optDiscardHint": {
-    "message": "Ein Tab auf halbem Weg zur Archiv-Schwelle wird aus dem Speicher entladen, behält aber seinen Platz in der Tableiste; ein Klick lädt die Seite neu. Spart RAM schon vor dem Archivieren."
+  "optStaleActionHint": {
+    "message": "Archivieren schließt den Tab, und alle synchronisierten Geräte sehen das. Entladen gibt Speicher nur auf diesem Gerät frei."
+  },
+  "optStaleActionArchive": {
+    "message": "Archivieren (schließen)"
+  },
+  "optStaleActionDiscard": {
+    "message": "Aus dem Speicher entladen"
+  },
+  "optStaleActionBoth": {
+    "message": "Erst entladen, später archivieren"
+  },
+  "optStaleActionSyncNote": {
+    "message": "Entladen ist lokal. Der Tab bleibt offen, eine synchronisierte Tab-Gruppe trägt ihn also weiter auf Ihre anderen Geräte, dort wie gewohnt geladen. Nur Archivieren entfernt einen Tab von allen Geräten."
+  },
+  "archiveEmptyDiscard": {
+    "message": "Nichts hier: Inaktive Tabs werden aus dem Speicher entladen, nicht geschlossen. Änderbar in den Einstellungen."
+  },
+  "popStaleActionDiscard": {
+    "message": "Entladen statt schließen - heute $1 Tabs, nur auf diesem Gerät."
   },
   "optAllowlist": {
     "message": "Diese Websites nie automatisch archivieren"

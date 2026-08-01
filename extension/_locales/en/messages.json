@@ -165,11 +165,29 @@
   "optArchiveForeignHint": {
     "message": "When off, groups you made by hand are treated as curated and skipped."
   },
-  "optDiscard": {
-    "message": "Free memory earlier"
+  "optStaleAction": {
+    "message": "What happens to stale tabs"
   },
-  "optDiscardHint": {
-    "message": "A tab halfway to the archive threshold is unloaded from memory but keeps its place in the tab strip; clicking it reloads the page. Saves RAM before archiving happens."
+  "optStaleActionHint": {
+    "message": "Archiving closes a tab and every synced device sees it go. Unloading frees memory on this device only."
+  },
+  "optStaleActionArchive": {
+    "message": "Archive them (close)"
+  },
+  "optStaleActionDiscard": {
+    "message": "Unload from memory"
+  },
+  "optStaleActionBoth": {
+    "message": "Unload first, archive later"
+  },
+  "optStaleActionSyncNote": {
+    "message": "Unloading is local. The tab stays open, so a synced tab group still carries it to your other devices, loaded as usual. Only archiving takes a tab off every device."
+  },
+  "archiveEmptyDiscard": {
+    "message": "Nothing here: stale tabs are unloaded from memory, not closed. Change that in Settings."
+  },
+  "popStaleActionDiscard": {
+    "message": "Unloading, not closing - $1 tabs today, this device only."
   },
   "optAllowlist": {
     "message": "Never auto-archive these sites"
