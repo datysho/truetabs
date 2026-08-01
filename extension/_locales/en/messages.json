@@ -54,8 +54,14 @@
   "statStale": {
     "message": "Ready to archive"
   },
+  "statStaleUnload": {
+    "message": "Ready to unload"
+  },
   "statArchivedToday": {
     "message": "Archived today"
+  },
+  "statUnloadedToday": {
+    "message": "Unloaded today"
   },
   "actionsHeader": {
     "message": "Actions"
@@ -68,6 +74,12 @@
   },
   "actArchiveNow": {
     "message": "Archive stale now"
+  },
+  "actArchiveNowUnload": {
+    "message": "Close & archive"
+  },
+  "actArchiveNowUnloadTitle": {
+    "message": "Archives and closes stale tabs, even in the unload mode"
   },
   "actMerge": {
     "message": "Merge all windows"
@@ -83,6 +95,9 @@
   },
   "toggleArchive": {
     "message": "Auto-archive stale tabs"
+  },
+  "toggleUnload": {
+    "message": "Auto-unload stale tabs"
   },
   "toggleGroup": {
     "message": "Group new tabs automatically"
@@ -142,13 +157,13 @@
     "message": "In the same window only"
   },
   "optArchiveHeader": {
-    "message": "Auto-archive"
+    "message": "Stale tabs"
   },
   "optArchiveAfter": {
-    "message": "Archive tabs untouched for"
+    "message": "Treat a tab as stale after"
   },
   "optArchiveAfterHint": {
-    "message": "Saved to the archive, then closed. Pinned, active, playing and allowlisted tabs are never touched."
+    "message": "The clock every mode rides. Pinned, active, playing and allowlisted tabs are never touched."
   },
   "optArchiveTtl": {
     "message": "Keep archive entries for"
@@ -183,11 +198,14 @@
   "optStaleActionSyncNote": {
     "message": "Unloading is local. The tab stays open, so a synced tab group still carries it to your other devices, loaded as usual. Only archiving takes a tab off every device."
   },
+  "optStaleActionNoClock": {
+    "message": "The clock above is off, so nothing is archived or unloaded. Pick a threshold to switch this back on."
+  },
   "archiveEmptyDiscard": {
     "message": "Nothing here: stale tabs are unloaded from memory, not closed. Change that in Settings."
   },
   "popStaleActionDiscard": {
-    "message": "Unloading, not closing - $1 tabs today, this device only."
+    "message": "Unloading is device-local - your other devices keep the tab."
   },
   "optAllowlist": {
     "message": "Never auto-archive these sites"

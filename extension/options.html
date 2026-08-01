@@ -338,6 +338,22 @@
             <option value="off" data-i18n="optOff"></option>
           </select>
         </div>
+        <!-- The clock above, the verb here: one reads into the other, so they
+             sit together. Dimmed when the clock is off - with no threshold
+             there is nothing to act on, and a live-looking control that
+             governs nothing is the lie this row exists to avoid. -->
+        <div class="setting" id="staleActionRow">
+          <div class="info">
+            <div class="label" data-i18n="optStaleAction"></div>
+            <div class="hint" data-i18n="optStaleActionHint"></div>
+            <div class="hint note" id="staleActionNote" hidden></div>
+          </div>
+          <select id="staleAction">
+            <option value="archive" data-i18n="optStaleActionArchive"></option>
+            <option value="discard" data-i18n="optStaleActionDiscard"></option>
+            <option value="discard-then-archive" data-i18n="optStaleActionBoth"></option>
+          </select>
+        </div>
         <div class="setting">
           <div class="info">
             <div class="label" data-i18n="optArchiveTtl"></div>
@@ -350,7 +366,7 @@
             <option value="forever" data-i18n="optForever"></option>
           </select>
         </div>
-        <div class="setting">
+        <div class="setting" id="archiveNotifyRow">
           <div class="info">
             <div class="label" data-i18n="optArchiveNotify"></div>
           </div>
@@ -362,18 +378,6 @@
             <div class="hint" data-i18n="optArchiveForeignHint"></div>
           </div>
           <input type="checkbox" class="switch" id="archiveForeignGroups" />
-        </div>
-        <div class="setting">
-          <div class="info">
-            <div class="label" data-i18n="optStaleAction"></div>
-            <div class="hint" data-i18n="optStaleActionHint"></div>
-            <div class="hint note" id="staleActionSyncNote" data-i18n="optStaleActionSyncNote" hidden></div>
-          </div>
-          <select id="staleAction">
-            <option value="archive" data-i18n="optStaleActionArchive"></option>
-            <option value="discard" data-i18n="optStaleActionDiscard"></option>
-            <option value="discard-then-archive" data-i18n="optStaleActionBoth"></option>
-          </select>
         </div>
         <div class="setting stack">
           <div class="info">

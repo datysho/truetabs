@@ -109,12 +109,26 @@ function renderSortRows() {
   $("sortAutoRow").classList.toggle("dim", manual);
 }
 
-// Unloading frees memory on THIS device; a close is what sync carries to the
-// others. Anyone picking an unload mode expecting their laptop to get tidier
-// deserves to read that here, not to work it out from an empty archive.
+// Two truths this row must tell. One: unloading frees memory on THIS device,
+// while a close is what sync carries to the others - anyone picking an unload
+// mode expecting their laptop to get tidier deserves to read that here, not
+// to work it out from an empty archive. Two: with the clock off nothing acts
+// at all, so the control is dimmed and says why instead of standing there
+// looking live (same posture as the sort rows).
 function renderStaleActionRows() {
   const action = $("staleAction").value;
-  $("staleActionSyncNote").hidden = action === "archive";
+  const noClock = $("archiveAfter").value === "off";
+  $("staleAction").disabled = noClock;
+  $("staleActionRow").classList.toggle("dim", noClock);
+  const note = $("staleActionNote");
+  const key = noClock ? "optStaleActionNoClock" : action === "archive" ? null : "optStaleActionSyncNote";
+  note.hidden = !key;
+  if (key) note.textContent = t(key);
+  // A notification announces a batch of closes; the pure unload mode never
+  // closes, so the switch would govern nothing.
+  const silent = action === "discard";
+  $("archiveNotify").disabled = silent;
+  $("archiveNotifyRow").classList.toggle("dim", silent);
 }
 
 function renderSmartRows() {
@@ -357,7 +371,7 @@ function paintControls() {
         );
       }
       if (id === "sortGroups" || id === "sortTabs") renderSortRows();
-      if (id === "staleAction") renderStaleActionRows();
+      if (id === "staleAction" || id === "archiveAfter") renderStaleActionRows();
       if (settings.smartEngine === "builtin") refreshBuiltinStatus();
     });
   }

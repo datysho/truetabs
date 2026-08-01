@@ -50,8 +50,14 @@
   "statStale": {
     "message": "Prêts à archiver"
   },
+  "statStaleUnload": {
+    "message": "Prêts à décharger"
+  },
   "statArchivedToday": {
     "message": "Archivés aujourd'hui"
+  },
+  "statUnloadedToday": {
+    "message": "Déchargés aujourd'hui"
   },
   "actionsHeader": {
     "message": "Actions"
@@ -64,6 +70,12 @@
   },
   "actArchiveNow": {
     "message": "Archiver les délaissés"
+  },
+  "actArchiveNowUnload": {
+    "message": "Fermer et archiver"
+  },
+  "actArchiveNowUnloadTitle": {
+    "message": "Archive et ferme les onglets inactifs, même en mode déchargement"
   },
   "actMerge": {
     "message": "Fusionner les fenêtres"
@@ -79,6 +91,9 @@
   },
   "toggleArchive": {
     "message": "Archivage auto des délaissés"
+  },
+  "toggleUnload": {
+    "message": "Déchargement auto des onglets inactifs"
   },
   "toggleGroup": {
     "message": "Grouper les nouveaux onglets"
@@ -138,13 +153,13 @@
     "message": "Dans la même fenêtre uniquement"
   },
   "optArchiveHeader": {
-    "message": "Archivage auto"
+    "message": "Onglets inactifs"
   },
   "optArchiveAfter": {
-    "message": "Archiver les onglets inactifs depuis"
+    "message": "Considérer un onglet inactif après"
   },
   "optArchiveAfterHint": {
-    "message": "Enregistrés aux archives, puis fermés. Les onglets épinglés, actifs, en lecture ou en liste blanche ne sont jamais touchés."
+    "message": "L'horloge commune à tous les modes. Les onglets épinglés, actifs, sonores et ceux de la liste blanche ne sont jamais touchés."
   },
   "optArchiveTtl": {
     "message": "Conserver les entrées des archives"
@@ -179,11 +194,14 @@
   "optStaleActionSyncNote": {
     "message": "Le déchargement est local. L'onglet reste ouvert : un groupe d'onglets synchronisé le transmet donc à vos autres appareils, chargé comme d'habitude. Seul l'archivage retire un onglet de tous les appareils."
   },
+  "optStaleActionNoClock": {
+    "message": "L'horloge ci-dessus est désactivée : rien n'est archivé ni déchargé. Choisissez un seuil pour la réactiver."
+  },
   "archiveEmptyDiscard": {
     "message": "Rien ici : les onglets inactifs sont déchargés de la mémoire, pas fermés. Cela se change dans les réglages."
   },
   "popStaleActionDiscard": {
-    "message": "Déchargement, pas fermeture - $1 onglets aujourd'hui, sur cet appareil seulement."
+    "message": "Le déchargement ne vaut que pour cet appareil - les autres gardent l'onglet."
   },
   "optAllowlist": {
     "message": "Ne jamais archiver ces sites"

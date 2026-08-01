@@ -392,13 +392,16 @@
             <div class="n" id="dupeCount">-</div>
             <div class="l" data-i18n="statDupes"></div>
           </div>
+          <!-- Both labels follow the stale action: under an unload mode
+               nothing is archived, and a tile that still says "archive" is
+               the interface lying about its own work. -->
           <div class="stat">
             <div class="n" id="staleCount">-</div>
-            <div class="l" data-i18n="statStale"></div>
+            <div class="l" id="staleCountLabel" data-i18n="statStale"></div>
           </div>
           <div class="stat">
             <div class="n" id="archivedCount">-</div>
-            <div class="l" data-i18n="statArchivedToday"></div>
+            <div class="l" id="archivedCountLabel" data-i18n="statArchivedToday"></div>
           </div>
         </div>
         <p class="warming" id="warming"></p>
@@ -452,7 +455,9 @@
           <input type="checkbox" id="dedupToggle" class="switch" />
         </label>
         <label class="row">
-          <span class="switch-label" data-i18n="toggleArchive"></span>
+          <!-- The switch owns the staleness clock, which every mode rides -
+               so its label names the mode, not the archive. -->
+          <span class="switch-label" id="archiveToggleLabel" data-i18n="toggleArchive"></span>
           <input type="checkbox" id="archiveToggle" class="switch" />
         </label>
         <label class="row">

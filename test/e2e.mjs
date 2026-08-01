@@ -951,7 +951,7 @@ async function main() {
     const page = await browser.newPage();
     await page.goto(`${extBase}options.html`, { waitUntil: "networkidle0" });
     await sleep(600);
-    const read = () => page.evaluate(() => document.getElementById("staleActionSyncNote").hidden);
+    const read = () => page.evaluate(() => document.getElementById("staleActionNote").hidden);
     const pick = async (value) => {
       await page.select("#staleAction", value);
       await sleep(300);
@@ -965,7 +965,7 @@ async function main() {
     );
     assert((await pick("archive")) === true, "and goes away again");
     const text = await page.evaluate(
-      () => document.getElementById("staleActionSyncNote").textContent,
+      () => document.getElementById("staleActionNote").textContent,
     );
     assert(/device/i.test(text), `the note names the device boundary (got "${text.slice(0, 40)}")`);
     await page.close();
@@ -996,19 +996,101 @@ async function main() {
     await setStaleAction("archive");
   });
 
-  await test("popup: the unload mode is visible with its daily count", async () => {
+  await test("popup: every archive word follows the stale action", async () => {
     const extBase = (await findSwTarget()).url().replace("background.js", "");
     const page = await browser.newPage();
-    const line = async () => {
+    const read = async () => {
       await page.goto(`${extBase}popup.html`, { waitUntil: "networkidle0" });
       await sleep(700);
-      return page.evaluate(() => document.getElementById("staleMode").textContent);
+      return page.evaluate(() => ({
+        note: document.getElementById("staleMode").textContent,
+        toggle: document.getElementById("archiveToggleLabel").textContent,
+        stale: document.getElementById("staleCountLabel").textContent,
+        counted: document.getElementById("archivedCountLabel").textContent,
+        button: document.getElementById("archiveNowBtn").textContent,
+      }));
     };
-    assert((await line()) === "", "the archive mode says nothing extra");
+    const archiving = await read();
+    assert(archiving.note === "", "the archive mode says nothing extra");
+    assert(/archive/i.test(archiving.toggle), `the switch names archiving (got "${archiving.toggle}")`);
     await setStaleAction("discard");
-    const shown = await line();
-    assert(/\d/.test(shown) && shown.length > 0, `the unload mode is named (got "${shown}")`);
+    const unloading = await read();
+    assert(unloading.note.length > 0, "the unload mode names itself");
+    assert(/device/i.test(unloading.note), "and says the unload stops at this device");
+    assert(
+      /unload/i.test(unloading.toggle) && !/archive/i.test(unloading.toggle),
+      `the switch stops promising an archive (got "${unloading.toggle}")`,
+    );
+    assert(/unload/i.test(unloading.stale), `the stale tile follows too (got "${unloading.stale}")`);
+    assert(
+      /unloaded/i.test(unloading.counted),
+      `the day's counter counts unloads (got "${unloading.counted}")`,
+    );
+    assert(
+      /close/i.test(unloading.button),
+      `the explicit command warns that it closes (got "${unloading.button}")`,
+    );
+    // "Unload first, archive later" DOES archive - its wording stays.
+    await setStaleAction("discard-then-archive");
+    const both = await read();
+    assert(/archive/i.test(both.toggle), "the two-tier mode keeps the archive wording");
+    assert(both.note.length > 0, "and still carries the device note");
     await page.close();
+    await setStaleAction("archive");
+  });
+
+  await test("options: a dead clock dims the stale action instead of pretending", async () => {
+    const extBase = (await findSwTarget()).url().replace("background.js", "");
+    const page = await browser.newPage();
+    await page.goto(`${extBase}options.html`, { waitUntil: "networkidle0" });
+    await sleep(600);
+    const read = () =>
+      page.evaluate(() => ({
+        dim: document.getElementById("staleActionRow").classList.contains("dim"),
+        disabled: document.getElementById("staleAction").disabled,
+        note: document.getElementById("staleActionNote").hidden
+          ? ""
+          : document.getElementById("staleActionNote").textContent,
+        notifyDim: document.getElementById("archiveNotifyRow").classList.contains("dim"),
+        notifyDisabled: document.getElementById("archiveNotify").disabled,
+      }));
+    const live = await read();
+    assert(!live.dim && !live.disabled, "a live clock leaves the control alone");
+    await page.select("#staleAction", "discard");
+    await sleep(300);
+    const silent = await read();
+    assert(
+      silent.notifyDim && silent.notifyDisabled,
+      "the batch notification cannot govern a mode that never closes",
+    );
+    await page.select("#archiveAfter", "off");
+    await sleep(300);
+    const dead = await read();
+    assert(dead.dim && dead.disabled, "no clock, no live-looking control");
+    assert(dead.note.length > 0 && !/device/i.test(dead.note), "and it says why, not the sync note");
+    await page.select("#archiveAfter", "24h");
+    await sleep(300);
+    assert(!(await read()).dim, "and it comes back with the clock");
+    await page.close();
+    await setStaleAction("archive");
+  });
+
+  await test("stale: the explicit archive command outranks the unload mode", async () => {
+    await resetWorld();
+    await setStaleAction("discard");
+    const tab = await openViaCommit(`${baseUrl}/manualOverride`, { active: false });
+    await swEval((n) => globalThis.__ttTick({ now: n }), Date.now() + 25 * 3600e3);
+    await waitFor("unloaded first", async () => (await getTab(tab.id))?.discarded === true);
+    // A click is the user, a mode governs automation (two-explicit-commands
+    // rule). This command reads the clock outside a tick, so the harness moves
+    // the clock around the call itself.
+    await swEval((n) => globalThis.__ttSetClock(n), Date.now() + 25 * 3600e3);
+    const result = await ui({ type: "ui:archiveStaleNow" });
+    await swEval(() => globalThis.__ttSetClock(null));
+    assert(result.archived >= 1, `the command archived (${result.archived})`);
+    await waitFor("closed by the command", async () => (await getTab(tab.id)) === null);
+    const entries = await archiveEntries();
+    assert(entries.some((e) => e.url.includes("/manualOverride")), "and wrote the archive row");
     await setStaleAction("archive");
   });
 

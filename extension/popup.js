@@ -98,6 +98,26 @@ function initOverlayScroll() {
   layout();
 }
 
+// Every archive word in this panel follows the stale action. Under the pure
+// unload mode nothing is ever archived, so a switch that still says
+// "auto-archive" and a tile that counts archived tabs are the interface
+// lying about its own work - the same class the sync note exists to avoid.
+// "Unload first, archive later" keeps the archive wording: it does archive.
+function paintStaleAction(settings, counters) {
+  const unloadOnly = settings.staleAction === "discard";
+  $("archiveToggleLabel").textContent = t(unloadOnly ? "toggleUnload" : "toggleArchive");
+  $("staleCountLabel").textContent = t(unloadOnly ? "statStaleUnload" : "statStale");
+  $("archivedCountLabel").textContent = t(unloadOnly ? "statUnloadedToday" : "statArchivedToday");
+  $("archivedCount").textContent =
+    (unloadOnly ? counters.discardedToday : counters.archivedToday) || 0;
+  // The explicit command still closes in every mode (a click outranks a
+  // mode) - so in the unload mode the button says what it will do. The label
+  // stays short enough for the button; the full sentence is its tooltip.
+  $("archiveNowBtn").textContent = t(unloadOnly ? "actArchiveNowUnload" : "actArchiveNow");
+  $("archiveNowBtn").title = unloadOnly ? t("actArchiveNowUnloadTitle") : "";
+  $("staleMode").textContent = settings.staleAction === "archive" ? "" : t("popStaleActionDiscard");
+}
+
 function render() {
   if (!state) return;
   const c = state.counts;
@@ -106,13 +126,7 @@ function render() {
   $("dupeCount").textContent = c.dupes;
   $("dupeCount").classList.toggle("attention", c.dupes > 0);
   $("staleCount").textContent = c.staleNow;
-  $("archivedCount").textContent = c.archivedToday;
-  // Unloading closes nothing, so the archive counter stays at zero and the
-  // work is invisible. Name the mode where the user looks daily.
-  $("staleMode").textContent =
-    state.settings.staleAction === "archive"
-      ? ""
-      : t("popStaleActionDiscard", [String(c.discardedToday || 0)]);
+  paintStaleAction(state.settings, c);
 
   $("dedupToggle").checked = !!state.settings.dedupAuto;
   $("archiveToggle").checked = state.settings.archiveAfter !== "off";
@@ -671,11 +685,7 @@ async function prePaint() {
     s.smartEngine !== "off" ? t("actSmartOrganize") : t("actOrganize");
   const counters = localBag.counters;
   const today = counters && counters.date === localDate(Date.now()) ? counters : null;
-  $("archivedCount").textContent = today ? today.archivedToday || 0 : 0;
-  $("staleMode").textContent =
-    s.staleAction === "archive"
-      ? ""
-      : t("popStaleActionDiscard", [String((today && today.discardedToday) || 0)]);
+  paintStaleAction(s, today || {});
   if (localBag.lastBatch && localBag.lastBatch.count > 0) {
     $("undoRow").hidden = false;
     $("undoText").textContent = t("undoRowText", [localBag.lastBatch.count]);

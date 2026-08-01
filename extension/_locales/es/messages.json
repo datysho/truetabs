@@ -50,8 +50,14 @@
   "statStale": {
     "message": "Listas para archivar"
   },
+  "statStaleUnload": {
+    "message": "Listas para descargar"
+  },
   "statArchivedToday": {
     "message": "Archivadas hoy"
+  },
+  "statUnloadedToday": {
+    "message": "Descargadas hoy"
   },
   "actionsHeader": {
     "message": "Acciones"
@@ -64,6 +70,12 @@
   },
   "actArchiveNow": {
     "message": "Archivar inactivas"
+  },
+  "actArchiveNowUnload": {
+    "message": "Cerrar y archivar"
+  },
+  "actArchiveNowUnloadTitle": {
+    "message": "Archiva y cierra las pestañas inactivas, incluso en el modo de descarga"
   },
   "actMerge": {
     "message": "Unir todas las ventanas"
@@ -79,6 +91,9 @@
   },
   "toggleArchive": {
     "message": "Autoarchivo de inactivas"
+  },
+  "toggleUnload": {
+    "message": "Descarga automática de pestañas inactivas"
   },
   "toggleGroup": {
     "message": "Agrupar pestañas nuevas"
@@ -138,13 +153,13 @@
     "message": "Solo en la misma ventana"
   },
   "optArchiveHeader": {
-    "message": "Autoarchivo"
+    "message": "Pestañas inactivas"
   },
   "optArchiveAfter": {
-    "message": "Archivar pestañas sin uso durante"
+    "message": "Considerar una pestaña inactiva tras"
   },
   "optArchiveAfterHint": {
-    "message": "Se guardan en el archivo y luego se cierran. Las fijadas, activas, con audio o en la lista blanca nunca se tocan."
+    "message": "El reloj que usan todos los modos. Las pestañas fijadas, activas, con sonido y de la lista blanca nunca se tocan."
   },
   "optArchiveTtl": {
     "message": "Conservar entradas del archivo"
@@ -179,11 +194,14 @@
   "optStaleActionSyncNote": {
     "message": "Descargar es local. La pestaña sigue abierta, así que un grupo de pestañas sincronizado la lleva igualmente a tus otros dispositivos, cargada como siempre. Solo archivar la quita de todos los dispositivos."
   },
+  "optStaleActionNoClock": {
+    "message": "El reloj de arriba está apagado, así que no se archiva ni se descarga nada. Elige un umbral para volver a activarlo."
+  },
   "archiveEmptyDiscard": {
     "message": "Aquí no hay nada: las pestañas inactivas se descargan de la memoria, no se cierran. Se cambia en Ajustes."
   },
   "popStaleActionDiscard": {
-    "message": "Descargando, no cerrando - hoy $1 pestañas, solo en este dispositivo."
+    "message": "La descarga es solo de este dispositivo: los demás conservan la pestaña."
   },
   "optAllowlist": {
     "message": "No archivar nunca estos sitios"

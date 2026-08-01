@@ -50,8 +50,14 @@
   "statStale": {
     "message": "Prontas p/ arquivo"
   },
+  "statStaleUnload": {
+    "message": "Prontas para descarregar"
+  },
   "statArchivedToday": {
     "message": "Arquivadas hoje"
+  },
+  "statUnloadedToday": {
+    "message": "Descarregadas hoje"
   },
   "actionsHeader": {
     "message": "Ações"
@@ -64,6 +70,12 @@
   },
   "actArchiveNow": {
     "message": "Arquivar paradas"
+  },
+  "actArchiveNowUnload": {
+    "message": "Fechar e arquivar"
+  },
+  "actArchiveNowUnloadTitle": {
+    "message": "Arquiva e fecha as abas inativas, mesmo no modo de descarga"
   },
   "actMerge": {
     "message": "Juntar todas as janelas"
@@ -79,6 +91,9 @@
   },
   "toggleArchive": {
     "message": "Autoarquivo de abas paradas"
+  },
+  "toggleUnload": {
+    "message": "Descarregar abas inativas automaticamente"
   },
   "toggleGroup": {
     "message": "Agrupar novas guias"
@@ -138,13 +153,13 @@
     "message": "Só na mesma janela"
   },
   "optArchiveHeader": {
-    "message": "Autoarquivo"
+    "message": "Abas inativas"
   },
   "optArchiveAfter": {
-    "message": "Arquivar abas sem uso há"
+    "message": "Considerar uma aba inativa após"
   },
   "optArchiveAfterHint": {
-    "message": "São salvas no arquivo e depois fechadas. Abas fixadas, ativas, tocando áudio ou na lista de permissões nunca são tocadas."
+    "message": "O relógio que todos os modos usam. Abas fixadas, ativas, com som e da lista branca nunca são tocadas."
   },
   "optArchiveTtl": {
     "message": "Manter entradas do arquivo por"
@@ -179,11 +194,14 @@
   "optStaleActionSyncNote": {
     "message": "Descarregar é local. A aba continua aberta, então um grupo de abas sincronizado a leva para os seus outros dispositivos, carregada como sempre. Só arquivar remove uma aba de todos os dispositivos."
   },
+  "optStaleActionNoClock": {
+    "message": "O relógio acima está desligado, então nada é arquivado nem descarregado. Escolha um limite para ligar de novo."
+  },
   "archiveEmptyDiscard": {
     "message": "Nada aqui: as abas inativas são descarregadas da memória, não fechadas. Isso muda nas configurações."
   },
   "popStaleActionDiscard": {
-    "message": "Descarregando, não fechando - $1 abas hoje, apenas neste dispositivo."
+    "message": "Descarregar vale só para este dispositivo - os outros mantêm a aba."
   },
   "optAllowlist": {
     "message": "Nunca arquivar estes sites"

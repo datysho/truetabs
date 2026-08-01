@@ -153,6 +153,17 @@ Red column labels as in `lone-group-dissolve.md`: **yes** - proven failing on pr
 6. Locales (8), README, STORE_LISTING - done when: no locale has a missing key and no store text still describes the retired checkbox.
 7. Suite twice green, version bump to 1.22.0, `./package.sh` - done when: two clean runs, packaged manifest version matches source.
 
+## Follow-up review, same day (shipped as 1.22.1)
+The build passed its own tests and still left the interface saying "archive" where nothing is archived - the exact class the sync note exists to prevent, one layer up. Found by re-reading the surrounding surface rather than the diff.
+
+- Every archive word in the popup now follows the mode: the automation switch (it owns the staleness clock, which every mode rides), the "ready to archive" tile, the day's counter (it counts unloads and reads `discardedToday`), and the explicit "Archive now" button, which in the unload mode says that it closes. `discard-then-archive` keeps the archive wording, because it does archive.
+- The threshold is no longer called "archive tabs untouched for" - it is the clock every mode rides, so it reads "treat a tab as stale after", and the section heading is "Stale tabs", not "Auto-archive".
+- `archiveAfter: "off"` used to kill the unload mode silently. The stale-action row now dims and says why, the same posture the sort rows already take.
+- The batch notification governs nothing under the pure unload mode (no closes, no batch), so it dims there.
+- The archive page still reads the mode once at boot; a mode changed in another tab leaves stale text until reload. Accepted for now - the popup listens to `storage.onChanged`, the archive page never did, and adding a listener is a change to that page's contract, not to this feature.
+
+New contracts: `popup: every archive word follows the stale action`, `options: a dead clock dims the stale action instead of pretending`, `stale: the explicit archive command outranks the unload mode`.
+
 ## Risks and open questions
 - The `discard` mode turns off the product's headline job: the strip stops shrinking and tabs accumulate without limit. Mitigated by naming it in the setting text rather than hiding it; if dogfood shows people picking it and then complaining about the strip, the next lever is a far second threshold (unload at 24h, archive at 30d), which the mode enum leaves room for.
 - Users may read "unload" as "close" and lose work on reload. Chrome's own Memory Saver behaves identically, and the reload cost is stated in the existing discard hint text.

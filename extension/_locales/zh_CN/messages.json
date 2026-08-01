@@ -50,8 +50,14 @@
   "statStale": {
     "message": "待归档"
   },
+  "statStaleUnload": {
+    "message": "待卸载"
+  },
   "statArchivedToday": {
     "message": "今日已归档"
+  },
+  "statUnloadedToday": {
+    "message": "今日卸载"
   },
   "actionsHeader": {
     "message": "操作"
@@ -64,6 +70,12 @@
   },
   "actArchiveNow": {
     "message": "归档闲置标签"
+  },
+  "actArchiveNowUnload": {
+    "message": "关闭并归档"
+  },
+  "actArchiveNowUnloadTitle": {
+    "message": "即使在卸载模式下，也会归档并关闭闲置标签页"
   },
   "actMerge": {
     "message": "合并所有窗口"
@@ -79,6 +91,9 @@
   },
   "toggleArchive": {
     "message": "自动归档闲置标签"
+  },
+  "toggleUnload": {
+    "message": "自动卸载闲置标签页"
   },
   "toggleGroup": {
     "message": "自动为新标签页分组"
@@ -138,13 +153,13 @@
     "message": "仅当前窗口"
   },
   "optArchiveHeader": {
-    "message": "自动归档"
+    "message": "闲置标签页"
   },
   "optArchiveAfter": {
-    "message": "归档闲置超过此时长的标签页"
+    "message": "多久未使用算闲置"
   },
   "optArchiveAfterHint": {
-    "message": "先存入归档再关闭。固定的、活动的、正在播放的以及白名单中的标签页绝不处理。"
+    "message": "所有模式共用的计时。固定、当前、正在播放和白名单中的标签页永不处理。"
   },
   "optArchiveTtl": {
     "message": "归档条目保留时长"
@@ -179,11 +194,14 @@
   "optStaleActionSyncNote": {
     "message": "卸载只作用于本设备。标签页仍处于打开状态，同步的标签页组照样会把它带到你的其他设备，并在那里正常加载。只有归档才能让标签页从所有设备上消失。"
   },
+  "optStaleActionNoClock": {
+    "message": "上方的计时已关闭，因此不会归档也不会卸载。选择一个阈值即可重新启用。"
+  },
   "archiveEmptyDiscard": {
     "message": "这里是空的：闲置标签页被卸载出内存，而不是关闭。可在设置中更改。"
   },
   "popStaleActionDiscard": {
-    "message": "只卸载不关闭 - 今天 $1 个标签页，仅限本设备。"
+    "message": "卸载仅限本设备 - 其他设备仍保留该标签页。"
   },
   "optAllowlist": {
     "message": "永不自动归档这些网站"
