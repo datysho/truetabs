@@ -4,7 +4,8 @@ TrueTabs - Chrome MV3 extension that keeps the tab strip organized: grouping by 
 
 ## Commands
 
-- Test: `cd test && npm test` - run TWICE before any merge or release (flake control); 164 e2e contracts against real Chrome for Testing. Filter one test: `ONLY="substring" npm test`; watch it live: `HEADFUL=1 npm test`.
+- Gate: `./gate.sh` - the single entrance before any merge or release: manifest parses, version matches the built package, no conflict markers, required files present, then the e2e suite TWICE (flake control). `./gate.sh --quick` skips the suite. Green on 2026-08-04: 2x164 contracts, zero failures.
+- Test: `cd test && npm test` - the suite alone; run TWICE before any merge or release (flake control); 164 e2e contracts against real Chrome for Testing. Filter one test: `ONLY="substring" npm test`; watch it live: `HEADFUL=1 npm test`.
 - Assets: `cd test && node shots.mjs && node shot-social.mjs` - regenerate store screenshots and social previews from the live CSS; every file must be an exact legal CWS size (checked by machine, never by eye).
 - Package: `./package.sh` - guarded build: strips the dev key, keeps a single zip in `dist/`, asserts the packaged manifest version matches source. Rebuild after ANY version bump; a stale zip is a store rejection.
 - Standing repro: `cd test && npm run test:appflow` - real `window.open` flows (app branch links, OAuth hops, redirect chains, blanks filled late) against the live build; prints what survived. The chronic class is "automation kills a tab an application opened".
